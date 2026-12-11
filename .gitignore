@@ -7,3 +7,8 @@ data/
 .device-network/
 .device-network-explorer/
 *.zip
+
+# Generated documentation
+/docs/guide/api/
+/website/.docusaurus/
+/website/build/
