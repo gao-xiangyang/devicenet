@@ -10,7 +10,7 @@
 | Core 集成 | 多 Runtime、Provider 生命周期、共享和独占、取消、组路由、并发槽位 |
 | 独立 Transport | 不加载 libp2p/werift 的外部实现仍可使用 Core |
 | 真实网络集成 | TCP Noise、Relay、WebRTC DTLS、实际消息和文件传输 |
-| 示例 | 从构建产物入口运行 quickstart、双进程及扩展示例 |
+| 示例（后续加入） | 从构建产物入口实际运行，验证预期行为后才提交；当前文档发布不依赖尚未提交的示例 |
 | 发布测试 | npm pack 后全新项目安装、类型检查、公共入口运行 |
 
 测试替身可用于 Core 逻辑，但不可证明真实 Noise、DTLS、ICE、Relay 或 mDNS 成功。环境跳过必须由独立环境检测证明，不可把业务失败直接当作 skip。公开仓库测试恢复后配置统一 npm test 脚本和 CI。

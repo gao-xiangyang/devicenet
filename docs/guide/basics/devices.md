@@ -2,7 +2,30 @@
 
 运行一个 DeviceNetworkRuntime 就代表本机设备。使用相同的持久密钥文件可以保持 DeviceId；两台不同设备必须使用不同的私钥文件。
 
-在入门示例中，`startLocalDevice()` 为你装配 FileIdentityStore、ManualDiscovery、LocalTrust 和 TCP。业务只需使用返回的 Runtime。
+## 创建本机
+
+当前公开 API 采用显式装配。宿主准备独立数据目录（FileIdentityStore 要求父目录已存在），创建 FileIdentityStore、ManualDiscoveryProvider 与 FileManualDeviceStore、LocalTrustProvider 与 FileTrustStore。
+
+LocalTrustProvider 先执行 init，将同一个 ManualDiscovery 与 LocalTrust 实例传给 createDeviceNetwork 的 manualDiscovery/localTrust 选项。随后使用 registerDiscovery、registerTrust、registerTransport 注册对应实例，调用 start。
+
+TCP 装配需要实际监听地址、端口、公告地址、兼容类型及本地允许拨号的地址范围；参数见 [Transport 配置](../advanced/transports.md)。同机联调时使用 127.0.0.1 与不同端口；跨机器时使用各自可达的局域网地址，不要将 loopback 或 wildcard 地址公告给远端。
+
+以下片段仅说明装配调用关系，manual、localTrust、identityStore、tcp 均为宿主已构造的内置实例，不是 SDK 自动生成的对象。
+
+```ts
+await localTrust.init()
+const network = createDeviceNetwork({
+  identityStore,
+  manualDiscovery: manual,
+  localTrust
+})
+network.registerDiscovery(manual)
+network.registerTrust(localTrust)
+network.registerTransport(tcp)
+await network.start()
+```
+
+上述类型分别从 Core 与 builtins 的公开入口导出。完整可运行入门示例将在测试通过后发布。
 
 ## 分享本机信息
 
@@ -27,7 +50,7 @@ network.addDevice(remote)
 await network.trust(remote.id, remote.publicKey)
 ```
 
-这两个 Runtime 方法要求宿主在 createDeviceNetwork 的 options 中配置相同的 ManualDiscovery/LocalTrust 实例，并通过普通注册 API 注册。入门装配函数已经做到。LocalTrust 必须先 init。
+这两个 Runtime 方法要求宿主在 createDeviceNetwork 的 options 中配置相同的 ManualDiscovery/LocalTrust 实例，并通过普通注册 API 注册。这是宿主装配要求，LocalTrust 必须先 init。
 
 发现不是授权：对端也必须信任本机。不要将粘贴 JSON、mDNS 发现或连接到同一账户自动等同于可信身份。
 

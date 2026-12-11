@@ -2,7 +2,7 @@
 
 文件流直接使用原始 Channel，而不是把整个文件转换为 JSON/Base64 或单个大消息。业务可自行定义有界的文件元数据和接收确认协议。
 
-完整的本机双端示例：先构建仓库，再运行 `node examples/file-transfer/index.mjs`。它传输 1 MiB 测试文件并检查反向确认与实际保存文件的 SHA-256。参见 [示例源码](https://github.com/gao-xiangyang/devicenet/tree/main/examples/file-transfer)。
+本页描述原始 Channel 的文件流用法。独立文件传输示例将在真实双端传输、SHA-256 和半关闭测试通过后提交。
 
 下面是文件数据部分的示例。发送端、接收端应事先约定协议 `/app/file/1`，文件大小上限、元数据和保存位置。
 

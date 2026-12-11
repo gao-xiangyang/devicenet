@@ -30,7 +30,7 @@
 
 ## 安装验收
 
-在维护者机器执行 typecheck、build、测试及 npm pack --dry-run，再 npm pack。使用新建独立项目安装实际生成的 tgz，验证三类公共入口、类型声明、quickstart 真实通信和不加载具体网络库的 Core 路径。仅检查源码或 build 不足以证明包可用。
+在维护者机器执行 typecheck、build、测试及 npm pack --dry-run，再 npm pack。使用新建独立项目安装实际生成的 tgz，验证三类公共入口、类型声明、经过真实测试的最小通信示例和不加载具体网络库的 Core 路径。仅检查源码或 build 不足以证明包可用。
 
 ## 正式发布流程
 

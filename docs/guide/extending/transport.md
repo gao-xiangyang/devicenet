@@ -65,7 +65,7 @@ ByteChannel 是 Node.js Duplex：可靠、有序、双向、字节模式、有�
 
 ## 如何写自己的适配器
 
-随附 `examples/extending/transport-adapter.ts` 是最小契约适配骨架，使用注入的 `SecureTransportDriver`，没有虚构加密协议或假装能够安全拨号。接入者必须实现真实安全承载、远端身份绑定、入站/出站准入和 Duplex 适配。
+第三方适配器可以将具体网络库封装在 Provider 中，将安全认证后的连接适配成 TransportConnection，将独立业务流适配成 ByteChannel。宿主通过 network.registerTransport(provider) 注册。接入者必须完成真实安全承载、远端身份绑定、入站/出站准入和 Duplex 适配。独立外部 Transport 示例只有在真实正向、负向及生命周期测试通过后才会提交；不提供一个仅能包装 Socket 的伪安全实现。
 
 如果只是想限制 TCP 的目标范围，直接使用内置 TcpTransportProvider 的 allowDial，没必要新增 Provider。
 

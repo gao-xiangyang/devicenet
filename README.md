@@ -11,7 +11,7 @@ DeviceNet 是独立的 Node.js / TypeScript 跨设备通信 SDK。它把设备�
 ## 从这里开始
 
 - [项目介绍](docs/overview/introduction.md)：为什么需要 DeviceNet、适用场景与能力边界。
-- **[五分钟快速开始](docs/guide/getting-started.md)**：先让两个设备实际通信。
+- **[快速开始](docs/guide/getting-started.md)**：安装、构建并了解第一次设备通信的最小调用流程。
 - [基础使用](docs/guide/basics/communication.md)：发送任意消息、传输二进制数据。
 - [高级使用与扩展开发](docs/guide/advanced/transports.md)：按需学习 Transport、连接策略和自定义 Provider。
 - [贡献指南](CONTRIBUTING.md)：修改 Core、测试、维护文档和发布。
@@ -25,10 +25,9 @@ git clone https://github.com/gao-xiangyang/devicenet.git
 cd devicenet
 npm ci
 npm run build
-node examples/quickstart/index.mjs
 ```
 
-这个示例在同一台电脑上创建两个独立 Runtime，使用真实 loopback TCP 连接，显式信任两个本地测试身份，然后双向交换一条消息。无须账号、公共服务器或 NAT 穿透。完整代码见 [quickstart](examples/quickstart/README.md)。
+当前先提供公共 API 使用指南。可独立运行的示例程序将在真实通信测试通过后发布；Web Explorer 将作为独立综合示例加入。
 
 上层业务只需要理解：
 
@@ -40,7 +39,7 @@ const channel = await network.openChannel(deviceId, '/hello/1')
 await channel.write(new TextEncoder().encode('Hello'))
 ```
 
-这只是业务片段，设备初始化、配对、读取与释放资源请使用完整示例。Channel 是字节流；一次 read 不一定对应一次 write。
+这只是已启动、已授权 Runtime 的业务调用片段，不是已验收的完整程序。设备初始化、配对与生命周期见使用指南。Channel 是字节流；一次 read 不一定对应一次 write。
 
 ## 能力概览
 

@@ -5,9 +5,6 @@ module.exports = {
     { type: 'category', label: '基础使用', collapsed: false, items: [
       'guide/basics/devices', 'guide/basics/communication', 'guide/basics/file-transfer',
     ] },
-    { type: 'category', label: '示例', collapsed: false, items: [
-      'guide/examples/two-devices', 'guide/examples/web-explorer',
-    ] },
     { type: 'category', label: '高级使用', collapsed: true, items: [
       'guide/advanced/transports', 'guide/advanced/routing', 'guide/advanced/lifecycle',
     ] },

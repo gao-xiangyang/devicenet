@@ -10,4 +10,4 @@
 | 更换 WebRTC 信令交换媒介 | SignalingExchange（不是第四类 Provider） |
 | 保存设备密钥、手工设备和信任记录 | IdentityStore、ManualDeviceStore、TrustStore |
 
-推荐先跑通 [基础使用](../getting-started.md)，再阅读需要的扩展接口。所有扩展使用同一个注册契约；内部类不是公开扩展入口。
+推荐先阅读 [快速开始](../getting-started.md) 和基础使用，再阅读需要的扩展接口。所有扩展使用同一个注册契约；内部类不是公开扩展入口。

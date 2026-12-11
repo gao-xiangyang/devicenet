@@ -14,7 +14,7 @@ npm run typecheck
 npm run build
 ```
 
-公开仓库初始提交未包含完整测试集，尚无 npm test 脚本；不能以旧内部仓库的通过数代替当前公开仓库测试结果。入门示例加入后可运行 `node examples/quickstart/index.mjs`。
+公开仓库初始提交未包含完整测试集，尚无 npm test 脚本；不能以旧内部仓库的通过数代替当前公开仓库测试结果。示例程序及其运行命令将在真实测试通过后加入。
 
 ## 工程结构
 
@@ -30,10 +30,6 @@ src/
     transport/webrtc/      # WebRTC
     stores.ts
   utilities/               # QR、信令、实验性升级工具
-examples/                  # 应用和适配示例
-  quickstart/
-  file-transfer/
-  extending/
 docs/                      # 唯一人工文档源
 website/                   # Docusaurus 站点工程
 ```

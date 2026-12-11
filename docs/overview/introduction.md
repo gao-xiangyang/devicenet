@@ -38,4 +38,4 @@ Socket、libp2p、WebRTC 都是有价值的网络能力。DeviceNet 并不替代
 
 - 想了解技术能力：[能力与路线图](capabilities.md)
 - 想了解架构：[架构概览](architecture.md)
-- 想马上使用：[五分钟快速开始](../guide/getting-started.md)
+- 想马上使用：[快速开始](../guide/getting-started.md)

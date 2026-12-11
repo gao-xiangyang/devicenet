@@ -20,7 +20,7 @@ export default function Home() {
           <Link className="button button--primary button--lg" to="/docs/guide/getting-started">快速开始</Link>
           <Link className="button button--secondary button--lg" to="/docs/overview/introduction">了解 DeviceNet</Link>
         </div>
-        <pre className={styles.command}>git clone https://github.com/gao-xiangyang/devicenet.git{'\n'}cd devicenet{'\n'}npm ci && npm run build{'\n'}node examples/quickstart/index.mjs</pre>
+        <pre className={styles.command}>git clone https://github.com/gao-xiangyang/devicenet.git{'\n'}cd devicenet{'\n'}npm ci && npm run build</pre>
         <div className={styles.note}>当前为源码开发预览，尚未发布 npm 包。</div>
       </section>
       <section className={styles.features} aria-label="核心能力">
@@ -30,8 +30,8 @@ export default function Home() {
       </section>
       <section className={styles.bottom}>
         <h2>从第一次设备通信开始</h2>
-        <p>先跑通最小示例。需要更多控制时再了解高级配置与 Provider 扩展。</p>
-        <Link to="/docs/guide/examples/two-devices">双设备示例 →</Link>{' · '}
+        <p>从实际公共 API 的基本调用开始。需要更多控制时再了解高级配置与 Provider 扩展。</p>
+        <Link to="/docs/guide/basics/devices">创建设备 →</Link>{' · '}
         <Link to="/docs/contributing/development">参与贡献 →</Link>
       </section>
     </main>

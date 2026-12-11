@@ -1,10 +1,12 @@
-# 五分钟快速开始
+# 快速开始
 
-先完成第一次通信，再了解网络内部原理。只需要一台电脑、Node.js 和两个本地测试设备。
+DeviceNet 是面向 Node.js 应用的设备通信 SDK。普通应用只需了解如何启动设备、找到并信任对端、注册业务、打开通道和读写数据，不必先理解网络库内部实现。
 
-## 1. 安装
+> 当前为 0.1.0 源码开发预览，尚未发布 npm 包。以下是实际公共 API 的调用说明，并非已验收的独立示例脚本。可运行示例将在真实通信测试通过后加入仓库。
 
-需要 Node.js **22.18.0+**。目前 npm 尚未发布，直接从公开仓库安装依赖并构建。
+## 1. 安装与构建
+
+需要 Node.js **22.18.0+**。
 
 ```bash
 git clone https://github.com/gao-xiangyang/devicenet.git
@@ -13,27 +15,21 @@ npm ci
 npm run build
 ```
 
-未来 npm 发布后将提供标准安装命令和公共包导入；在当前源码预览阶段不要使用尚未确认的 npm 包。
+构建后的 ESM 入口位于 dist。正式 npm 发布后再使用经过验证的包导入方式。
 
-## 2. 运行第一个示例
+## 2. 准备设备
 
-```bash
-node examples/quickstart/index.mjs
-```
+每个设备运行独立 Runtime，使用不同的持久身份、数据目录与网络监听端口。首次联调可以在同一台电脑上使用 TCP loopback，不需要账户平台、STUN、TURN 或中继。
 
-示例启动两个独立 Runtime，使用不同的临时身份、TCP 动态端口和目录，交换本机公开描述，并依据同进程可信引用显式授权。它不需要 mDNS、STUN、Relay 或账户平台。
+宿主使用 createDeviceNetwork 创建 Runtime，装配内置 ManualDiscovery、LocalTrust 和 TCP，随后调用 start。LocalTrust 需先初始化。装配参数及公开 API 见 [创建设备](basics/devices.md)。
 
-成功时预期看到 A 发送消息、B 接收并回复、A 收到回复。完整示例会在结束时清理两个 Runtime 和临时目录。
+双方交换公开设备描述，核对完整 DeviceId 后添加并信任对方。发现不等于信任；本机信任也不代表对端已经授权。
 
-## 3. 看懂业务代码
+## 3. 注册和访问业务
 
-下面是该示例的业务核心。`startLocalDevice` 是示例自己的装配函数，不是 SDK 公共接口。
+两端约定同一个业务协议名称，例如 /hello/1。以下是完成设备装配和双向授权后的调用片段，a 和 b 代表两个已启动的 Runtime。
 
 ```js
-const a = await startLocalDevice(/* A 的配置 */)
-const b = await startLocalDevice(/* B 的配置 */)
-// 先完成公开描述交换和双方信任
-
 b.handle('/hello/1', async (channel) => {
   const messages = createMessageChannel(channel, textCodec)
   const request = await messages.receive()
@@ -43,19 +39,28 @@ b.handle('/hello/1', async (channel) => {
 
 const channel = await a.openChannel(b.localIdentity.id, '/hello/1')
 const messages = createMessageChannel(channel, textCodec)
-await messages.send('Hello from A')
-console.log(await messages.receive())
+try {
+  await messages.send('Hello from A')
+  await messages.closeWrite()
+  const reply = await messages.receive()
+  if (!reply.done) console.log(reply.value)
+  while (!(await messages.receive()).done) { /* drain */ }
+} finally {
+  await channel.close()
+}
 ```
 
-实际完整示例还包含授权、EOF、超时和资源清理。见 [示例源代码](https://github.com/gao-xiangyang/devicenet/tree/main/examples/quickstart)。文档中的代码片段用于解释，运行请使用完整文件。
+createMessageChannel 和 textCodec 从 Core 公共入口导出。它们是可选的消息分帧辅助工具；使用原始 Channel 时，业务自行处理字节流边界。
 
-- `handle()`：注册自己的业务协议。
-- `openChannel()`：打开远端业务通道。
-- `Channel.read/write`：原始字节流，可承载任何业务协议。
-- `createMessageChannel`：可选消息分帧工具，便于发送独立文本或 JSON。
+- handle：注册可被远端访问的业务。
+- openChannel：按需建立连接并打开业务通道。
+- read/write：传输任意原始字节。
+- closeWrite/close：结束写方向或整个通道。
+
+退出应用时调用 Runtime 的 stop，清理网络资源。
 
 ## 4. 下一步
 
-想让两个独立进程或真实电脑通信？阅读 [双设备通信](examples/two-devices.md)。想在自己的应用发送消息或文件？阅读 [发送和接收数据](basics/communication.md) 和 [文件传输](basics/file-transfer.md)。
+先阅读 [创建、发现和信任设备](basics/devices.md)、[发送和接收数据](basics/communication.md) 和 [文件传输](basics/file-transfer.md)。需要指定网络方式、连接优先级或公网配置时，再进入高级使用；只有内置能力无法满足需求时才需要实现 Provider。
 
-暂时不需要阅读 Provider 接口或源码架构。只有内置能力不满足需求时，再进入高级使用或扩展开发。
+Web Explorer 和其他完整示例将在实际测试并提交后补充运行说明。

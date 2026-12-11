@@ -21,7 +21,7 @@ interface DiscoveryProvider {
 | remove(deviceId) | 移除本发现来源的记录 |
 | signal | Provider 生命周期取消 |
 
-## HTTP 轮询的实际例子
+## HTTP 轮询接入流程
 
 ```mermaid
 sequenceDiagram
@@ -37,20 +37,15 @@ sequenceDiagram
     D->>C: announce / remove
 ```
 
-随附的 `examples/extending/http-discovery.ts` 给出完整串行轮询实现：每轮上报本机最新公开描述，获取远端完整快照，验证字段及公钥绑定后 announce/remove，失败时不把请求错误当空列表。它使用注入的 HTTP URL 和授权头，不自建后台服务器。
+建议由接入方实现串行 HTTP 轮询。start 中保留 DiscoveryContext，使用 localIdentity 和 getLocalEndpoints 上报本机公开描述，再获取设备列表并校验数据。仅在获得成功且完整的快照后，对远端设备调用 announce/remove。失败请求不等于空列表。
 
-```ts
-const discovery = new HttpDiscoveryProvider({
-  baseUrl: 'https://your-directory.example/api/',
-  token: sessionToken, name: 'office-directory', deviceName: 'Office PC'
-})
-const registration = network.registerDiscovery(discovery)
-// 在 Runtime start 后等待注册就绪。
-```
+可以采用 PUT devices/{deviceId} 和 GET devices（全量 JSON 数组）作为平台 API 的设计示意，真实 URL、字段及授权方式由接入方决定。HTTP 设备目录必须在服务端验证设备与账户归属、签发合理租期并隔离不同账户。
 
-示例约定 PUT `devices/{deviceId}` 及 GET `devices`（全量 JSON 数组）。真实系统由接入方实现和保护。HTTP 设备目录必须在服务端验证设备/账户归属、签发合理租期、隔离不同账户，客户端不能仅凭 HTTP 返回设备列表授信。
+实现 DiscoveryProvider 后，宿主调用 network.registerDiscovery(provider)，并在 Runtime 启动后等待返回的 registration.ready。运行期间注册亦使用相同契约。
 
-示例为简单起见每次轮询上报 Endpoint；正式实现可订阅变化后合并上报。只根据成功的完整列表执行删除；独立处理分页、版本、账号切换、过期、限流、迟到响应和取消。停止时清除本来源；其他发现来源仍可保留该设备。
+当前不附带未经实网测试的独立 HTTP Provider 源码。
+
+初版可在每次轮询上报 Endpoint；需要及时更新时，订阅变化后合并上报。只根据成功的完整列表执行删除；独立处理分页、版本、账号切换、过期、限流、迟到响应和取消。停止时清除本来源；其他发现来源仍可保留该设备。
 
 ## 验收
 

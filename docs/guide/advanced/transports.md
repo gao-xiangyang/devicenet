@@ -13,7 +13,7 @@
 | ManualDiscoveryProvider | 手工交换设备描述 | 可持久化；不授信 |
 | LocalTrustProvider | 用户明确确认远端身份 | 宿主先 init，注册后使用 |
 
-TCP 的完整装配示例见 quickstart。构造参数有 name、type、listen、advertiseHosts、capabilities、maxPending、dialTimeoutMs、closeTimeoutMs、allowDial。`name` 是本地 Provider 实例名称；`type` 是双方兼容的 Endpoint 类型。`allowDial` 应明确限制允许的地址范围，不要对来自未知设备的任意目标开放访问。
+TCP 的装配流程见 [创建设备](../basics/devices.md)。构造参数有 name、type、listen、advertiseHosts、capabilities、maxPending、dialTimeoutMs、closeTimeoutMs、allowDial。`name` 是本地 Provider 实例名称；`type` 是双方兼容的 Endpoint 类型。`allowDial` 应明确限制允许的地址范围，不要对来自未知设备的任意目标开放访问。
 
 ## mDNS
 

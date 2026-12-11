@@ -1,13 +1,13 @@
 # 文档维护与网站部署
 
-文档面向三类读者：Overview（产品/架构选型）、Guide（应用与扩展开发者）、Contributing（源码贡献者）。普通用户先完成一次通信，不需要先学习 Provider 或内部类。
+文档面向三类读者：Overview（产品/架构选型）、Guide（应用与扩展开发者）、Contributing（源码贡献者）。普通用户先了解第一次通信的调用路径，不需要先学习 Provider 或内部类。
 
 ## 唯一内容来源
 
 - `docs/overview`：项目目的、能力、场景和架构概览。
-- `docs/guide`：快速开始、基础使用、示例、高级使用、扩展开发、API。
+- `docs/guide`：快速开始、基础使用、高级使用、扩展开发、API。实际可运行的示例验收通过后再增加示例栏目。
 - `docs/contributing`：开发、内部结构、不变量、测试、文档、发布。
-- `examples/`：真实可运行的示例。教程只摘录业务关键部分，完整代码以源码为准。
+- `examples/`（后续加入）：真实可运行的示例。新增示例必须附实际运行测试；未通过测试的独立示例不进入仓库。文档可保留说明性的 API 调用片段，但应明确其前置条件。
 - `src/` 公共类型与 TSDoc：TypeDoc 的输入。生成文件在 `docs/guide/api/`，不人工编辑或提交。
 - `website/`：站点配置和首页；读取根目录 docs，不另建人工文档副本。
 
@@ -36,7 +36,7 @@ npm --prefix website run serve
 
 1. 审核并合并文档工程到 main。
 2. 在 GitHub 仓库 Settings → Pages 将 Source 设为 GitHub Actions。
-3. `docs.yml` 负责 PR 构建校验；在 main 上手动执行 Documentation 工作流可以部署 Pages。首次成功运行后再对外宣传站点地址。
+3. `docs.yml` 负责 PR 构建校验；合并到 main 或在 main 上手动执行 Documentation 工作流时自动构建并部署 Pages。首次成功运行后再对外宣传站点地址。
 4. 审核构建日志、首页、三套导航、代码块、Mermaid、API 和源码链接。
 
 不要把 Explorer 放到 Pages 运行：Pages 只能托管静态站点。
