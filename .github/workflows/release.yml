@@ -1,0 +1,79 @@
+name: Prepare SDK Release
+
+# First publication is manual. Run this workflow explicitly on a release tag
+# only after package ownership and the release environment have been configured.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devicenet-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref_type == 'tag' && github.actor == github.repository_owner && startsWith(github.ref_name, 'v')
+    # A separate trusted release machine; never reuse a runner exposed to PRs.
+    runs-on: [self-hosted, devicenet-release]
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22.18.0'
+          package-manager-cache: false
+      - name: Check release ref and tools
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          test "$GITHUB_REF_NAME" = "v$version"
+          git merge-base --is-ancestor HEAD origin/main
+          gh --version
+      - name: Install dependencies
+        run: npm ci
+      - name: Check SDK types
+        run: npm run typecheck
+      - name: Build and pack SDK
+        run: npm run pack
+      - name: Verify exact release tarball
+        run: npm run verify:package
+      - name: Prepare release notes
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+          const lines = readFileSync('CHANGELOG.md', 'utf8').split(/\r?\n/)
+          const start = lines.findIndex(line => line.startsWith('## [' + pkg.version + ']'))
+          if (start < 0) throw new Error('Missing CHANGELOG section for ' + pkg.version)
+          let end = start + 1
+          while (end < lines.length && !lines[end].startsWith('## ')) end++
+          const notes = lines.slice(start + 1, end).join('\n').trim()
+          if (!notes) throw new Error('Empty release notes')
+          writeFileSync('release/RELEASE_NOTES.md', notes + '\n\n' +
+            'Draft: npm publication must be verified before making this release public.\n')
+          JS
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          archive="$(node -p "require('./release/pack.json').filename")"
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          flags=()
+          if [[ "$version" == *-* ]]; then flags+=(--prerelease --latest=false); fi
+          # Refuse to replace any existing draft or public release. Resume a
+          # partial release manually using its original asset and checksum.
+          gh release create "$GITHUB_REF_NAME" \
+            "release/$archive" release/SHA256SUMS.txt release/pack.json \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "DeviceNet $GITHUB_REF_NAME" --notes-file release/RELEASE_NOTES.md "${flags[@]}"
+          echo "Draft release created. No npm publishing or public promotion is performed."

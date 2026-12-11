@@ -1,0 +1,39 @@
+name: SDK CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['src/**', 'tests/**', 'scripts/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'CHANGELOG.md', '.github/workflows/ci.yml', '.github/workflows/release.yml']
+  push:
+    branches: [main]
+    paths: ['src/**', 'tests/**', 'scripts/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'CHANGELOG.md', '.github/workflows/ci.yml', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    # The existing runner is persistent and on a private network.
+    # Do not execute fork PRs on it. External contributions need an isolated runner.
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == github.repository_owner)
+    runs-on: self-ubuntu-x64
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22.18.0'
+          package-manager-cache: false
+      - name: Install dependencies
+        run: npm ci
+      - name: Check SDK types
+        run: npm run typecheck
+      - name: Build and pack SDK
+        run: npm run pack
+      - name: Verify installed tarball
+        run: npm run verify:package
+      - name: Package manifest
+        run: cat release/pack.json
