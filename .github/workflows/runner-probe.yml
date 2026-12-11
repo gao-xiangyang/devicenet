@@ -1,0 +1,12 @@
+name: Hosted runner diagnostic
+on:
+  push:
+    branches: [diagnostics/actions-runner]
+permissions: {}
+jobs:
+  runner-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm runner allocation
+        run: echo runner-assigned
