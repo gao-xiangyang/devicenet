@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.tsbuildinfo
+data/
+.data*/
+.tmp-*/
+.device-network/
+.device-network-explorer/
+*.zip
