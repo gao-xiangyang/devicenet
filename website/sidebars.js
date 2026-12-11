@@ -1,5 +1,10 @@
 module.exports = {
-  overview: ['overview/introduction', 'overview/capabilities', 'overview/architecture'],
+  overview: [
+    'overview/introduction',
+    'overview/networking',
+    'overview/architecture',
+    'overview/capabilities',
+  ],
   guide: [
     'guide/getting-started',
     { type: 'category', label: '基础使用', collapsed: false, items: [

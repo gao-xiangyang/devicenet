@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 372" role="img" aria-labelledby="title desc">
+<title id="title">Device-to-device communication</title><desc id="desc">An optional existing platform exchanges device descriptions and authorization. Each endpoint runs its own application and DeviceNet Core. Direct channels connect devices; an optional relay provides an alternate data path.</desc>
+<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto-start-reverse"><path d="M0 0L6 3.5L0 7Z" fill="#2563eb"/></marker><marker id="gray" markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto-start-reverse"><path d="M0 0L6 3.5L0 7Z" fill="#64748b"/></marker></defs>
+<rect width="920" height="372" rx="12" fill="#fff"/>
+<g font-family="system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" fill="#172b4d" text-anchor="middle">
+<rect x="308" y="18" width="304" height="64" rx="7" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4"/><text x="460" y="43" font-size="18" font-weight="650" fill="#172b4d">Existing platform (optional)</text><text x="460" y="63" font-size="14" font-weight="400" fill="#64748b">Directory · Policy · Signaling</text>
+<path d="M308 50H176V123 M612 50H744V123" stroke="#64748b" stroke-width="1.8" stroke-dasharray="6 5" fill="none" marker-start="url(#gray)" marker-end="url(#gray)"/>
+<text x="225" y="104" font-size="13" font-weight="500" fill="#64748b">Control plane</text><text x="695" y="104" font-size="13" font-weight="500" fill="#64748b">Control plane</text>
+<rect x="44" y="123" width="264" height="132" rx="7" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4"/>
+<rect x="612" y="123" width="264" height="132" rx="7" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4"/>
+<text x="176" y="148" font-size="19" font-weight="700" fill="#172b4d">Office computer</text><text x="744" y="148" font-size="19" font-weight="700" fill="#172b4d">Home computer</text>
+<rect x="61" y="158" width="230" height="34" rx="7" fill="#fff" stroke="#cbd5e1" stroke-width="1.4"/><rect x="629" y="158" width="230" height="34" rx="7" fill="#fff" stroke="#cbd5e1" stroke-width="1.4"/>
+<text x="176" y="180" font-size="15" font-weight="500" fill="#172b4d">Application A</text><text x="744" y="180" font-size="15" font-weight="500" fill="#172b4d">Application B</text>
+<rect x="61" y="201" width="230" height="40" rx="7" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.4"/><rect x="629" y="201" width="230" height="40" rx="7" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.4"/>
+<text x="176" y="226" font-size="17" font-weight="700" fill="#1d4ed8">DeviceNet Core</text><text x="744" y="226" font-size="17" font-weight="700" fill="#1d4ed8">DeviceNet Core</text>
+<path d="M308 221L612 221" fill="none" stroke="#2563eb" stroke-width="1.8" marker-start="url(#arrow)" marker-end="url(#arrow)"/><text x="460" y="202" font-size="16" font-weight="650" fill="#1d4ed8">Direct data path</text><text x="460" y="242" font-size="12" font-weight="400" fill="#64748b">when reachable and allowed</text>
+<rect x="365" y="300" width="190" height="47" rx="7" fill="#f0fdfa" stroke="#99f6e4" stroke-width="1.4"/><text x="460" y="319" font-size="15" font-weight="650" fill="#047857">Relay (optional)</text><text x="460" y="337" font-size="12" font-weight="400" fill="#047857">Alternative data path</text>
+<path d="M176 255V323H365 M555 323H744V255" stroke="#0f766e" stroke-width="1.8" stroke-dasharray="5 4" fill="none"/>
+</g>
+</svg>
