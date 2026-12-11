@@ -1,39 +1,103 @@
 import React from 'react'
 import Layout from '@theme/Layout'
 import Link from '@docusaurus/Link'
+import Topology from '../../../docs/overview/images/topology.svg'
+import Providers from '../../../docs/overview/images/providers.svg'
 import styles from './index.module.css'
 
-const features = [
-  ['统一业务通道', '发送文本、消息、文件和任意二进制数据，业务代码无需依赖具体网络库。'],
-  ['可组合连接', '按需选择 TCP、WebRTC 或中继，管理共享连接、独占连接和业务分组。'],
-  ['独立身份与授权', '发现不等于信任；为设备建立可扩展的身份和授权边界。'],
-  ['开放扩展', '接入已有设备平台、企业信任策略或新的安全网络实现。'],
+const capabilities = [
+  ['Discovery', '发现设备', 'Manual / mDNS', '接入自己的设备目录、HTTP API 或 MQTT。'],
+  ['Trust', '授权设备', 'LocalTrust', '接入自己的账户授权或企业安全策略。'],
+  ['Transport', '建立连接', 'TCP / WebRTC / Relay', '接入兼容的安全隧道或其他网络实现。'],
 ]
+
 export default function Home() {
-  return <Layout title="跨设备通信 SDK" description="开放、可扩展的 Node.js 跨设备通信 SDK">
-    <main>
-      <section className={styles.hero}>
-        <div className={styles.eyebrow}>OPEN SOURCE · MIT · DEVELOPER PREVIEW</div>
-        <h1>让跨设备通信变得简单</h1>
-        <p>统一的设备发现、连接与双向数据通道。专注你的业务，按需组合网络能力。</p>
-        <div className={styles.actions}>
-          <Link className="button button--primary button--lg" to="/docs/guide/getting-started">快速开始</Link>
-          <Link className="button button--secondary button--lg" to="/docs/overview/introduction">了解 DeviceNet</Link>
-        </div>
-        <pre className={styles.command}>git clone https://github.com/gao-xiangyang/devicenet.git{'\n'}cd devicenet{'\n'}npm ci && npm run build</pre>
-        <div className={styles.note}>当前为源码开发预览，尚未发布 npm 包。</div>
-      </section>
-      <section className={styles.features} aria-label="核心能力">
-        {features.map(([title, description]) => <article key={title}>
-          <h2>{title}</h2><p>{description}</p>
-        </article>)}
-      </section>
-      <section className={styles.bottom}>
-        <h2>从第一次设备通信开始</h2>
-        <p>从实际公共 API 的基本调用开始。需要更多控制时再了解高级配置与 Provider 扩展。</p>
-        <Link to="/docs/guide/basics/devices">创建设备 →</Link>{' · '}
-        <Link to="/docs/contributing/development">参与贡献 →</Link>
-      </section>
-    </main>
-  </Layout>
+  return (
+    <Layout title="开放式设备组网与通信 SDK" description="DeviceNet is a composable Node.js networking SDK with built-in and custom discovery, trust and transport providers, and a unified channel API.">
+      <main>
+        <section className={styles.hero}>
+          <div className={styles.heroInner}>
+            <div className={styles.intro}>
+              <p className={styles.eyebrow}>OPEN SOURCE · NODE.JS / TYPESCRIPT</p>
+              <h1>DeviceNet</h1>
+              <h2>让应用跨设备通信，而不被网络技术绑定。</h2>
+              <p className={styles.lead}>从内置设备发现、本地信任与网络连接能力开始。按需接入自己的平台、授权策略和 Transport，业务始终使用统一的设备通信接口。</p>
+              <div className={styles.actions}>
+                <Link className="button button--primary button--lg" to="/docs/overview/introduction">了解 DeviceNet</Link>
+                <Link className="button button--outline button--secondary button--lg" to="/docs/guide/getting-started">快速开始</Link>
+                <Link className={styles.githubLink} href="https://github.com/gao-xiangyang/devicenet">GitHub ↗</Link>
+              </div>
+              <p className={styles.note}>MIT · 0.1.0 开发预览 · 当前从源码使用</p>
+            </div>
+            <div className={styles.heroDiagram}>
+              <Topology className={styles.diagram} role="img" aria-label="Two applications communicate through their own DeviceNet Core instances. A platform and relay are optional." />
+            </div>
+          </div>
+        </section>
+
+        <section className={styles.section}>
+          <div className={styles.sectionHeading}>
+            <h2>内置常用能力，也能接入你的能力</h2>
+            <p>设备发现、信任授权与网络连接是三类独立的 Provider。使用现成实现、增加自定义实现，或同时组合它们，无需更改 Core。</p>
+          </div>
+          <div className={styles.capabilities}>
+            {capabilities.map(([name, title, builtin, custom]) => (
+              <article className={styles.capability} key={name}>
+                <span className={styles.technicalName}>{name}</span>
+                <h3>{title}</h3>
+                <div className={styles.builtin}>{builtin}</div>
+                <p>{custom}</p>
+              </article>
+            ))}
+          </div>
+          <div className={styles.architecture}>
+            <Providers className={styles.diagram} role="img" aria-label="Built-in and custom providers use the same DeviceNet Core and application API." />
+          </div>
+          <Link to="/docs/overview/architecture">了解架构与设计取舍 →</Link>
+        </section>
+
+        <section className={styles.band}>
+          <div className={styles.section}>
+            <div className={styles.sectionHeading}>
+              <h2>一套业务代码，多种组网方式</h2>
+              <p>不必为了每一种网络环境重新实现文件、会话或工具协议。宿主选择可用的 Provider，业务通过设备身份和协议名访问对端。</p>
+            </div>
+            <div className={styles.patterns}>
+              <article><h3>无中心平台</h3><p>两台设备人工交换描述，或通过局域网 mDNS 发现彼此；核对身份后直接连接。</p></article>
+              <article><h3>自有账户平台</h3><p>复用现有设备管理和授权服务，实际业务数据在可达时直接在设备间流动。</p></article>
+              <article><h3>跨网络与企业接入</h3><p>按部署选择 WebRTC、指定中继或第三方安全 Transport，保持应用通信接口。</p></article>
+            </div>
+            <p className={styles.note}>平台及第三方适配器需要接入方实现；公网连接取决于实际网络与基础设施。</p>
+            <Link to="/docs/overview/networking">查看组网方案 →</Link>
+          </div>
+        </section>
+
+        <section className={styles.section}>
+          <div className={styles.apiGrid}>
+            <div>
+              <h2>目标设备 + 业务协议 = 一个通道</h2>
+              <p>业务通过 handle 注册服务，通过 openChannel 发起访问。通道可以承载消息、文件、Agent 输出和任意二进制流。</p>
+              <p>支持多路复用时，多个业务可以共用连接；有需要时也可以独占连接或按组隔离复用。</p>
+              <Link to="/docs/guide/basics/communication">阅读业务通信指南 →</Link>
+            </div>
+            <div>
+              <pre className={styles.code}><code>{"// Application API\nconst channel = await network.openChannel(\n  deviceId, '/app/session/1'\n)\n\nawait channel.write(bytes)\n// Read, write and close the channel."}</code></pre>
+              <p className={styles.note}>API 调用示意：宿主须先完成装配、启动及双方授权。</p>
+            </div>
+          </div>
+        </section>
+        <section className={styles.closing}>
+          <div className={styles.sectionHeading}>
+            <h2>从你真正需要的地方开始</h2>
+            <p>DeviceNet 当前是开源开发预览。先了解项目及能力边界，再根据角色进入相应文档。</p>
+          </div>
+          <div className={styles.paths}>
+            <Link to="/docs/overview/capabilities"><strong>能力与状态 →</strong><span>当前内置实现、扩展方向与限制</span></Link>
+            <Link to="/docs/guide/getting-started"><strong>使用指南 →</strong><span>设备、通信与 Provider 接入</span></Link>
+            <Link to="/docs/contributing/development"><strong>参与贡献 →</strong><span>源码结构、测试和维护</span></Link>
+          </div>
+        </section>
+      </main>
+    </Layout>
+  )
 }

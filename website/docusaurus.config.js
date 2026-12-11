@@ -2,7 +2,7 @@ const path = require('node:path')
 
 module.exports = {
   title: 'DeviceNet',
-  tagline: '让跨设备通信变得简单',
+  tagline: '开放式设备组网与多通道通信 SDK',
   url: 'https://gao-xiangyang.github.io',
   baseUrl: '/devicenet/',
   organizationName: 'gao-xiangyang',
