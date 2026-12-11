@@ -11,10 +11,13 @@ jobs:
   build:
     runs-on: self-ubuntu-x64
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
         with:
           node-version: '22.18.0'
+          package-manager-cache: false
       - name: Install SDK dependencies
         run: npm ci
       - name: SDK checks
