@@ -12,3 +12,7 @@ data/
 /docs/guide/api/
 /website/.docusaurus/
 /website/build/
+
+# Local SDK release artifacts
+/release/
+/*.tgz

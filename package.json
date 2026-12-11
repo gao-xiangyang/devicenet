@@ -1,7 +1,7 @@
 {
   "name": "devicenet",
-  "version": "0.1.0",
-  "description": "Independent device discovery, trust and multi-transport communication core",
+  "version": "0.1.0-alpha.1",
+  "description": "A composable device networking SDK with built-in and pluggable discovery, trust, transport, and unified communication channels.",
   "license": "MIT",
   "author": "gao-xiangyang",
   "repository": {
@@ -11,33 +11,74 @@
   "engines": {
     "node": ">=22.18.0"
   },
-  "private": true,
   "type": "module",
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./builtins": "./src/builtins/index.ts",
-    "./utilities": "./src/utilities/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./builtins": {
+      "types": "./dist/builtins/index.d.ts",
+      "import": "./dist/builtins/index.js"
+    },
+    "./utilities": {
+      "types": "./dist/utilities/index.d.ts",
+      "import": "./dist/utilities/index.js"
+    }
   },
   "scripts": {
+    "clean": "node scripts/clean.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "pack": "node scripts/pack.mjs",
+    "verify:package": "node scripts/verify-package.mjs",
+    "prepublishOnly": "node -e \"throw new Error('Publish the verified .tgz, not the source directory. See docs/contributing/release.md.')\""
   },
   "dependencies": {
     "@libp2p/circuit-relay-v2": "^4.2.19",
     "@libp2p/crypto": "^5.2.1",
     "@libp2p/identify": "^4.1.20",
+    "@libp2p/interface": "^3.4.0",
     "@libp2p/noise": "^17.0.10",
     "@libp2p/tcp": "^11.0.34",
     "@libp2p/yamux": "^8.0.10",
     "@multiformats/multiaddr": "^13.0.3",
+    "@types/node": "^22",
     "bonjour-service": "^1.3.0",
     "libp2p": "^3.5.4",
+    "uint8arraylist": "^3.0.2",
     "werift": "0.29.3"
   },
   "devDependencies": {
-    "typescript": "^5.9.3",
-    "@types/node": "^22"
-  }
+    "typescript": "^5.9.3"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "homepage": "https://github.com/gao-xiangyang/devicenet#readme",
+  "bugs": {
+    "url": "https://github.com/gao-xiangyang/devicenet/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/",
+    "tag": "next"
+  },
+  "keywords": [
+    "device-network",
+    "peer-to-peer",
+    "networking",
+    "discovery",
+    "webrtc",
+    "libp2p",
+    "transport",
+    "typescript"
+  ]
 }
