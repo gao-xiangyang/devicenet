@@ -25,7 +25,7 @@ const server = createServer((request: IncomingMessage, response) => {
 server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => { registry.handleUpgrade(request, socket, head) })
 
 server.listen(port, host, () => {
-  console.log(`Device Network Hub  ws://${host}:${port}   锛圙ET /devices 鐪嬪湪绾胯澶囷級`)
+  console.log(`Device Network Hub ws://${host}:${port} (GET /devices for online device IDs)`)
 })
 
 let stopping = false
