@@ -41,6 +41,8 @@ jobs:
         run: npm ci
       - name: Check SDK types
         run: npm run typecheck
+      - name: Test SDK and examples
+        run: npm test
       - name: Build and pack SDK
         run: npm run pack
       - name: Verify exact release tarball
