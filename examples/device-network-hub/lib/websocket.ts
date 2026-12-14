@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 娉ㄥ唽涓績鐢ㄧ殑 WebSocket 鏈嶅姟绔疄鐜般€傚彧鍋氳繖涓湇鍔＄敤寰楀埌鐨勯偅涓€閮ㄥ垎锛? * 鏂囨湰甯с€佸垎鐗囥€佹帺鐮併€佸叧闂彙鎵嬨€佹寜杩炴帴鍜屽叏灞€闄愬埗甯уぇ灏忎笌鏁伴噺銆? *
  * Node 鑷甫 WebSocket 瀹㈡埛绔絾涓嶅甫鏈嶅姟绔紝杩欎釜鍖呬笉涓烘寮曞叆渚濊禆銆? */
 import { createHash } from 'node:crypto'
@@ -217,5 +217,3 @@ function writeLength(header: Buffer, length: number): void {
   header[1] = 127
   header.writeBigUInt64BE(BigInt(length), 2)
 }
-
-

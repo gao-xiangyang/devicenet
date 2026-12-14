@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 鐠佹儳顦▔銊ュ斀娑擃厼绺鹃妴鍌滄鐠佹澘婀痪鑳啎婢跺洢鈧礁鍨庨崣鎴ｎ啎婢跺洤鍨悰銊ｂ偓浣告躬鐠佹儳顦稊瀣？鏉烆剙褰傛穱鈥叉姢閵? *
  * 鐎瑰啩绗夐惌銉╀壕娣団€叉崲閸忓磭閮撮敍灞肩瘍娑撳秳绻氱€涙ü淇婃禒銈呭敶鐎圭櫢绱伴惂鏄忣唶濞戝牊浼呮宀€顒烽柅姘崇箖鐏忚鲸鏁硅ぐ鏇礉娣団€叉姢閹?to 閸樼喐鐗辨潪顒冭泲閵? * 娣団€叉姢閺堫剝闊╅弰顖濐啎婢跺洣绠ｉ梻瀵割伂閸掓壆顏粵鎯ф倳閻ㄥ嫸绱濋張宥呭缁旑垯绗夋宀嬬礉妤犲瞼顒烽崷銊ヮ嚠缁旑垵顔曟径鍥︾瑐閸嬫哎鈧? */
 import { createHash, createPublicKey, verify } from 'node:crypto'
@@ -154,6 +154,3 @@ export function verifyRegisterSignature(message: HubRegisterFrame): boolean {
     return verify(null, Buffer.from(message.signingInput, 'utf8'), key, Buffer.from(message.signature, 'base64url'))
   } catch { return false }
 }
-
-
-

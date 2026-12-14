@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 鎶婃墜宸ヤ俊浠ゆ帴鍒版敞鍐屼腑蹇冧笂銆備笉鏂伴€犱竴绉嶄俊浠わ細绛惧悕銆侀獙绛俱€侀槻閲嶆斁浠嶇劧鍏ㄥ湪
  * ManualSignalingExchange 閲岋紝杩欓噷鍙仛鎼繍鈥斺€? *   鍙戯細Exchange 浜у嚭鐨勭鍚嶆枃鏈?鈫?娉ㄥ唽涓績 鈫?鐩爣璁惧
  *   鏀讹細娉ㄥ唽涓績閫佹潵鐨勬枃鏈?鈫?Exchange.importMessage()锛屽拰鎵嬪伐绮樿创璧板悓涓€鏉¤矾
@@ -35,4 +35,3 @@ function recipientOf(text: string): string | undefined {
     return typeof to === 'string' ? to : undefined
   } catch { return undefined }
 }
-

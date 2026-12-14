@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 璁惧涓庢敞鍐屼腑蹇冧箣闂寸殑绾垮崗璁€傚鎴风鐨勫彂鐜?Provider銆佷俊浠?Exchange 鍜屾湇鍔＄鍏辩敤杩欎竴浠藉畾涔夈€? *
  * 娑堟伅涓€寰嬫槸 JSON 鏂囨湰甯с€傚鎴风鍙戝嚭鐨勬秷鎭甫 id銆佸叕閽ュ拰绛惧悕锛屾湇鍔＄鍙獙鐧昏娑堟伅鐨勭鍚嶏紱
  * 淇′护鏈韩鍦ㄨ澶囦箣闂寸鍒扮绛惧悕锛屾湇鍔＄涓嶉獙涔熶笉瑙ｆ瀽銆? */
@@ -185,4 +185,3 @@ function parseAdvertisement(value: unknown): DNDeviceAdvertisement | undefined {
     ...(typeof record.expiresAt === 'number' && Number.isFinite(record.expiresAt) ? { expiresAt: record.expiresAt } : {}),
   }
 }
-

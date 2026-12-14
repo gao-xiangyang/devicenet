@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 璁惧娉ㄥ唽涓績銆傜櫥璁板湪绾胯澶囥€佸垎鍙戣澶囧垪琛ㄣ€佸湪璁惧涔嬮棿杞彂淇′护銆? *
  *   node --import ./tests/ts-loader.mjs examples/device-network-hub/index.ts [--port=18890] [--host=127.0.0.1]
  *
@@ -39,4 +39,3 @@ const stop = (): void => {
 }
 process.once('SIGINT', stop)
 process.once('SIGTERM', stop)
-
