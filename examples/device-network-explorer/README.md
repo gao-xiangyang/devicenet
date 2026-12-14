@@ -18,7 +18,7 @@ WebRTC is enabled by default. Select it in the advanced connection settings to u
 For local registration and WebRTC signaling through the test Hub, start the Hub first and add `--hub` to both Explorer processes.
 
 ```powershell
-npm run example:hub -- --host=127.0.0.1 --port=18890
+npm run example:hub -- --port=18892 -- --host=127.0.0.1 --port=18890
 npm run example:web -- --state=./data/explorer-a --web-port=18001 --network-port=19001 --advertise-host=127.0.0.1 --no-mdns --hub=ws://127.0.0.1:18890
 npm run example:web -- --state=./data/explorer-b --web-port=18002 --network-port=19002 --advertise-host=127.0.0.1 --no-mdns --hub=ws://127.0.0.1:18890
 ```
