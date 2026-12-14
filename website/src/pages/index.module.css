@@ -1,12 +1,68 @@
-.hero { padding: 4.5rem 1.5rem 3rem; text-align: center; background: var(--ifm-background-surface-color); border-bottom: 1px solid var(--ifm-color-emphasis-200); }
-.hero h1 { font-size: clamp(2.1rem, 5vw, 3.5rem); margin: .8rem 0; letter-spacing: -.025em; }
-.hero p { max-width: 680px; margin: 0 auto 1.8rem; color: var(--ifm-color-emphasis-700); font-size: 1.15rem; }
-.eyebrow { font-size: .75rem; font-weight: 700; letter-spacing: .12em; color: var(--ifm-color-primary); }
-.actions { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: center; }
-.command { text-align: left; display: inline-block; margin: 1.8rem auto .8rem; max-width: 100%; font-size: .9rem; }
-.note { font-size: .88rem; color: var(--ifm-color-emphasis-700); }
-.features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 1040px; margin: 0 auto; padding: 3rem 1.5rem; gap: 2rem 4rem; }
-.features h2 { font-size: 1.3rem; }
-.features p { color: var(--ifm-color-emphasis-700); }
-.bottom { max-width: 1040px; border-top: 1px solid var(--ifm-color-emphasis-200); margin: 0 auto; text-align: center; padding: 2rem 1.5rem 4rem; }
-@media (max-width: 640px) { .hero { padding: 2.5rem 1rem; } .features { grid-template-columns: 1fr; gap: 1rem; } }
+.hero {
+  border-bottom: 1px solid var(--ifm-color-emphasis-200);
+  background: var(--ifm-background-surface-color);
+}
+.heroInner {
+  max-width: 1240px;
+  margin: auto;
+  padding: 4.5rem 2rem 4rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 3rem;
+}
+.eyebrow {
+  margin: 0 0 .8rem;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .11em;
+  color: var(--ifm-color-primary);
+}
+.intro h1 {
+  font-size: clamp(3rem, 6vw, 5rem);
+  line-height: 1.02;
+  letter-spacing: -.055em;
+  margin: 0 0 1.1rem;
+}
+.intro h2 {
+  font-size: clamp(1.4rem, 2.5vw, 2rem);
+  line-height: 1.4;
+  letter-spacing: -.025em;
+  margin-bottom: 1rem;
+}
+.lead, .sectionHeading p, .capability p, .patterns p, .apiGrid p {
+  color: var(--ifm-color-emphasis-700);
+  line-height: 1.85;
+}
+.lead { font-size: 1.05rem; max-width: 35rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin: 1.7rem 0 1rem; }
+.githubLink { padding: .55rem .4rem; font-weight: 600; }
+.note { color: var(--ifm-color-emphasis-700); font-size: .82rem; }
+.heroDiagram { padding: .65rem; background: #fff; border: 1px solid #dbe2ea; border-radius: 10px; }
+.diagram { display: block; width: 100%; height: auto; }
+.section { max-width: 1120px; padding: 3.4rem 1.8rem; margin: auto; }
+.sectionHeading { max-width: 790px; margin-bottom: 1.8rem; }
+.sectionHeading h2, .apiGrid h2 { font-size: clamp(1.4rem, 3vw, 2rem); letter-spacing: -.02em; margin-bottom: .7rem; }
+.capabilities, .patterns, .paths { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1.5rem; }
+.capability { padding-top: 1.1rem; border-top: 2px solid var(--ifm-color-emphasis-300); }
+.technicalName { font-size: .82rem; font-family: var(--ifm-font-family-monospace); color: var(--ifm-color-primary); }
+.capability h3 { margin: .4rem 0 .85rem; font-size: 1.25rem; }
+.builtin { font-size: .95rem; font-weight: 650; margin-bottom: .45rem; }
+.architecture { max-width: 920px; margin: 1rem 0; padding: .5rem; background: #fff; border: 1px solid #dbe2ea; border-radius: 10px; }
+.band { background: var(--ifm-background-surface-color); border-block: 1px solid var(--ifm-color-emphasis-200); }
+.patterns article { border-left: 2px solid var(--ifm-color-emphasis-300); padding-left: 1rem; }
+.patterns h3 { font-size: 1.12rem; }
+.apiGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; align-items: center; }
+.code { font-size: .85rem; margin: 0 0 .65rem; }
+.closing { max-width: 1120px; padding: 2.5rem 1.8rem 4rem; margin: auto; border-top: 1px solid var(--ifm-color-emphasis-200); }
+.paths a { padding: 1rem 0; border-top: 1px solid var(--ifm-color-emphasis-300); display: flex; flex-direction: column; gap: .35rem; }
+.paths span { color: var(--ifm-color-emphasis-700); font-size: .9rem; }
+@media (max-width: 900px) {
+  .heroInner, .apiGrid { grid-template-columns: 1fr; gap: 1.5rem; }
+  .heroInner { padding: 3rem 1.4rem 2.5rem; }
+  .heroDiagram { max-width: 680px; }
+}
+@media (max-width: 640px) {
+  .capabilities, .patterns, .paths { grid-template-columns: 1fr; gap: 1rem; }
+  .section, .closing { padding: 2rem 1.2rem; }
+}
