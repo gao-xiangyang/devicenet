@@ -1,41 +1,106 @@
-# 生命周期、状态与错误
+# 生命周期、状态与错误处理
 
-## 装配与启动
+## 1. Runtime 生命周期
 
-创建 Runtime 时传入 identityStore。内置 Manual/DNLocalTrust 如需要 runtime.addDevice/trust 管理方法，应将同一实例传入 DNCoreOptions 并注册。DNLocalTrust 需要先 init。
+典型装配顺序：
 
-```js
+1. 创建持久 Identity Store。
+2. 创建 Discovery、Trust 和 Transport Provider。
+3. 对需要初始化的内置存储调用初始化方法。
+4. 注册业务 Protocol handler。
+5. 注册 Provider。
+6. 调用 `start()`。
+7. 运行期间监听事件并查询状态。
+8. 调用 `stop()` 释放资源。
+
+```ts
 const registration = network.registerTransport(provider)
 await network.start()
 await registration.ready
-// 运行期同样可注册，再等待 registration.ready
-await registration() // 注销该 Provider
+
+// When the provider is no longer needed:
+await registration()
 ```
 
-启动前可注册业务协议、事件监听和 Provider。Provider 并发启动；Discovery 不能假定 Transport 已完成发布。`ready` 用于等待 Runtime 初始化。stop 后重新创建新 Runtime，不重启旧实例。
+Provider 注册返回一个可调用 disposer，同时包含 `ready` Promise。注册失败时 `ready` 会 reject；运行期间注册 Provider 也遵循同样的生命周期契约。
 
-## 事件
+Runtime 停止后不应重新启动旧实例。需要重新运行时，创建新的 Runtime，并继续使用原有持久 Identity Store。
 
-```js
-const unsubscribe = network.subscribe(event => {
-  console.log(event.type)
+## 2. 业务处理器生命周期
+
+```ts
+const disposeHandler = network.handle('/app/echo/1', async (channel, context) => {
+  try {
+    while (!context.signal.aborted) {
+      const bytes = await channel.read()
+      if (bytes === null) break
+      await channel.write(bytes)
+    }
+    await channel.closeWrite()
+  } finally {
+    // Release application resources associated with this peer/channel.
+  }
 })
-await unsubscribe()
+```
+
+handler disposer 用于停止接收新的该协议请求。入站 Channel 的读取、写入和业务资源应与 handler 的生命周期关联；不要在 handler 返回后继续持有已结束的 Channel。
+
+## 3. 网络事件
+
+```ts
+const unsubscribe = network.subscribe(event => {
+  switch (event.type) {
+    case 'device-updated':
+    case 'device-removed':
+    case 'local-endpoints-updated':
+    case 'trust-changed':
+    case 'connection-opened':
+    case 'connection-closed':
+    case 'connection-failed':
+    case 'channel-opened':
+    case 'channel-closed':
+    case 'provider-error':
+      updateDiagnostics(event)
+      break
+  }
+})
+
+// On application shutdown:
+unsubscribe()
 ```
 
 | 事件 | 用途 |
 | --- | --- |
 | device-updated / device-removed | 刷新设备列表 |
-| local-endpoints-updated | 本机连接描述变化 |
-| trust-changed | 授权评估摘要变化 |
-| connection-opened / connection-closed / connection-failed | 连接状态与失败诊断 |
-| channel-opened / channel-closed | 业务通道状态 |
-| provider-error | Provider 异常 |
+| local-endpoints-updated | 更新本机分享的连接信息 |
+| trust-changed | 重新读取授权摘要 |
+| connection-opened / connection-closed / connection-failed | 连接状态和失败诊断 |
+| channel-opened / channel-closed | 业务通道生命周期 |
+| provider-error | Provider 启动或运行异常 |
 
-事件类型以 `DNNetworkEvent` 为准。早期启动事件可能发生在 Runtime ready 之前，查询接口在 ready 后使用。事件中的信任状态是评估摘要，不代表实际所有上下文都已授权。Channel 与 Connection 生命周期相互区分：关闭一条共享连接上的 Channel 不应关闭同连接的其他 Channel；关闭 Connection 或安全上下文失效时，其所有 Channel 都应结束。
+事件中的 Trust 状态是诊断摘要，不是授权令牌。Presence、Discovery、Trust、Connection 和 Channel 应分别展示。
 
-## 错误处理
+## 4. 错误处理
 
-使用公共 DNError，并按 code 区分错误。DEVICE_NOT_FOUND/NO_ENDPOINT 应检查描述及发现；CONNECT_TIMEOUT/CONNECTION_LOST 检查网络和期限；IDENTITY_MISMATCH/TRUST_DENIED/TRUST_EXPIRED 不应自动降级绕过安全；PROTOCOL_UNSUPPORTED 检查对端是否注册对应协议；RESOURCE_LIMIT 检查并发与缓冲预算。
+公共错误由 `DNError` 表示。常见错误类别：
 
-openChannel 支持 signal 与 timeoutMs。应用取消或退出后应清理业务读写和订阅；不依赖自动重连、消息重试或业务重放。DNCoreOptions.limits 可以限制连接、Channel、待写/待读缓冲、拨号及授权等，具体字段见 API。
+| 错误 | 排查方向 |
+| --- | --- |
+| DEVICE_NOT_FOUND / NO_ENDPOINT | 设备描述、发现来源和 Endpoint 是否有效 |
+| TRANSPORT_UNAVAILABLE | Provider 是否注册、启动成功且被 Group 允许 |
+| CONNECT_TIMEOUT / CONNECTION_FAILED | 网络可达性、拨号期限和对端状态 |
+| IDENTITY_MISMATCH | 实际认证公钥与目标 DeviceId 是否匹配 |
+| TRUST_DENIED / TRUST_EXPIRED | 双端授权记录、期限及撤销状态 |
+| BINDING_REJECTED | Group / shared / dedicated 绑定是否一致 |
+| PROTOCOL_UNSUPPORTED | 对端是否注册对应 Protocol |
+| CHANNEL_REJECTED / CHANNEL_BUSY | 业务通道准入、并发和资源限制 |
+| RESOURCE_LIMIT | Channel 数量、缓冲和连接预算 |
+| CANCELLED | 操作是否被应用主动取消 |
+
+身份或授权错误不能通过降级到另一条网络路径来绕过。应用应把安全拒绝与普通网络故障分开处理。
+
+## 5. 资源限制
+
+`DNCoreOptions.limits` 可以限制最大连接数、每设备连接数、待准入连接、并发拨号、每连接 Channel 数、总 Channel 数、Group 数量、读写缓冲、目录条目、Endpoint 数量以及超时。
+
+默认值定义在 `DEFAULT_NETWORK_LIMITS`。生产宿主应根据并发规模和单机资源配置预算，并同时为 Provider 自己的内部缓冲设置上限。

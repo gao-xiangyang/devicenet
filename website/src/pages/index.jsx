@@ -3,6 +3,7 @@ import Layout from '@theme/Layout'
 import Link from '@docusaurus/Link'
 import Topology from '../../../docs/overview/images/topology.svg'
 import Providers from '../../../docs/overview/images/providers.svg'
+import Architecture from '../../../docs/overview/images/architecture.svg'
 import styles from './index.module.css'
 
 const capabilities = [
@@ -20,7 +21,7 @@ export default function Home() {
             <div className={styles.intro}>
               <p className={styles.eyebrow}>OPEN SOURCE · NODE.JS / TYPESCRIPT</p>
               <h1>DeviceNet</h1>
-              <h2>让应用跨设备通信，而不被网络技术绑定。</h2>
+              <h2>连接设备，而不只是连接 Socket。</h2>
               <p className={styles.lead}>从内置设备发现、本地信任与网络连接能力开始。按需接入自己的平台、授权策略和 Transport，业务始终使用统一的设备通信接口。</p>
               <div className={styles.actions}>
                 <Link className="button button--primary button--lg" to="/docs/overview/introduction">了解 DeviceNet</Link>
@@ -59,17 +60,28 @@ export default function Home() {
         <section className={styles.band}>
           <div className={styles.section}>
             <div className={styles.sectionHeading}>
-              <h2>一套业务代码，多种组网方式</h2>
-              <p>不必为了每一种网络环境重新实现文件、会话或工具协议。宿主选择可用的 Provider，业务通过设备身份和协议名访问对端。</p>
+              <h2>从应用到网络实现，职责清晰</h2>
+              <p>业务使用统一 API；Core 管理设备、信任、连接和 Channel；Provider 适配网络机制与现有平台。</p>
             </div>
-            <div className={styles.patterns}>
-              <article><h3>无中心平台</h3><p>两台设备人工交换描述，或通过局域网 mDNS 发现彼此；核对身份后直接连接。</p></article>
-              <article><h3>自有账户平台</h3><p>复用现有设备管理和授权服务，实际业务数据在可达时直接在设备间流动。</p></article>
-              <article><h3>跨网络与企业接入</h3><p>按部署选择 WebRTC、指定中继或第三方安全 Transport，保持应用通信接口。</p></article>
+            <div className={styles.architecture}>
+              <Architecture className={styles.diagram} role="img" aria-label="DeviceNet application, Core, provider contracts and network implementations." />
             </div>
-            <p className={styles.note}>平台及第三方适配器需要接入方实现；公网连接取决于实际网络与基础设施。</p>
-            <Link to="/docs/overview/networking">查看组网方案 →</Link>
+            <Link to="/docs/overview/architecture">阅读完整架构 →</Link>
           </div>
+        </section>
+
+        <section className={styles.section}>
+          <div className={styles.sectionHeading}>
+            <h2>一套业务代码，多种组网方式</h2>
+            <p>不必为了每一种网络环境重新实现文件、会话或工具协议。宿主选择可用的 Provider，业务通过设备身份和协议名访问对端。</p>
+          </div>
+          <div className={styles.patterns}>
+            <article><h3>无中心平台</h3><p>两台设备人工交换描述，或通过局域网 mDNS 发现彼此；核对身份后直接连接。</p></article>
+            <article><h3>自有账户平台</h3><p>复用现有设备管理和授权服务，实际业务数据在可达时直接在设备间流动。</p></article>
+            <article><h3>跨网络与企业接入</h3><p>按部署选择 WebRTC、指定中继或第三方安全 Transport，保持应用通信接口。</p></article>
+          </div>
+          <p className={styles.note}>平台及第三方适配器需要接入方实现；公网连接取决于实际网络与基础设施。</p>
+          <Link to="/docs/overview/networking">查看组网方案 →</Link>
         </section>
 
         <section className={styles.section}>
@@ -82,7 +94,13 @@ export default function Home() {
               <Link to="/docs/guide/basics/communication">阅读业务通信指南 →</Link>
             </div>
             <div>
-              <pre className={styles.code}><code>{"// Application API\nconst channel = await network.openChannel(\n  deviceId, '/app/session/1'\n)\n\nawait channel.write(bytes)\n// Read, write and close the channel."}</code></pre>
+              <pre className={styles.code}><code>{`// Application API
+const channel = await network.openChannel(
+  deviceId, '/app/session/1'
+)
+
+await channel.write(bytes)
+// Read, write and close the channel.`}</code></pre>
               <p className={styles.note}>API 调用示意：宿主须先完成装配、启动及双方授权。</p>
             </div>
           </div>

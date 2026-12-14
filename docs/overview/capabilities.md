@@ -1,61 +1,75 @@
-# 内置能力与项目状态
+# 内置能力与部署要求
 
-DeviceNet 旨在让多数应用从常用网络能力开始，缺少某个能力时再通过 Provider 扩展。这里区分已经存在的源码、接入方向与尚待完成的验收。
+DeviceNet 的设计目标是让应用从常用能力开始，再按实际环境增加扩展。本文列出当前内置组件、它们的职责和运行前提。
 
-## 内置能力
+## Discovery：发现设备
 
-### Discovery：把设备描述交换起来
-
-| 实现 | 适用情况 | 说明 |
+| Provider / 工具 | 用途 | 运行前提 |
 | --- | --- | --- |
-| DNManualDiscoveryProvider | 已知设备、人工配对、隔离环境 | 导入公开描述并持久保存 |
-| DNMdnsDiscoveryProvider | 支持组播的局域网 | 自动交换已发布的设备连接信息 |
-| QR 编码工具 | 手工描述交换 | 编码、解码和验证，不是独立 Discovery 或信任机制 |
+| DNManualDiscoveryProvider | 导入和持久保存已知设备描述 | 宿主提供 DNManualDeviceStore |
+| DNMdnsDiscoveryProvider | 在支持组播的局域网交换设备公告 | 局域网允许 mDNS 组播；需发布可达 Endpoint |
+| encodeDeviceQr / decodeDeviceQr | 编码和导入版本化设备描述 | 仅用于描述交换，不代表已授权 |
 
-同一设备允许有多个发现来源；地址变化不必改变设备身份。mDNS 的实际多机和组播行为仍需完整验收。
+设备身份与 Endpoint 分开。设备更换 IP 或启用其他 Transport 时，DeviceId 不因此改变。一个设备可以同时通过多个 Discovery 来源被发现。
 
-### Trust：决定是否允许通信
+## Trust：授权设备
 
-DNLocalTrustProvider 保存明确授权的设备身份和公钥。宿主通过可信渠道核对身份后建立信任。Core 在安全连接准入时评估适用的 Trust，并提供授权变更通知机制。
+| Provider | 用途 | 运行前提 |
+| --- | --- | --- |
+| DNLocalTrustProvider | 在本机持久化设备公钥信任记录 | 宿主初始化 DNTrustStore，并在注册前调用 `init()` |
 
-平台信任和企业授权可以接入，但不是当前的内置 Provider。短期授权到期、撤销与并发交互仍需要正式回归。
+Local Trust 绑定 DeviceId 与公开密钥。导入描述、mDNS 发现、账号登录或网络可达都不能自动替代明确授权。对端也需要授权本机；通信权限由双端策略共同决定。
 
-### Transport：连接方式按需选择
+企业账户和组织策略可以通过 DNTrustProvider 接入。策略必须根据已认证的真实对端身份作出判断，而不是根据设备名称或发现来源放行。
 
-| 内置 Provider | 典型使用 | 支持共享 | 外部依赖及验证边界 |
+## Transport：建立连接
+
+| Provider | 底层实现 | 连接能力 | 部署要求 |
 | --- | --- | --- | --- |
-| TCP | 同机、局域网或有可达公网地址 | 支持 | 可达地址；多机与安全回归 |
-| Circuit Relay v2 | 经指定中继连通设备 | 支持 | 外部 Relay、有效预约；续期与恢复 |
-| WebRTC | 协商跨网络数据路径 | 已实现共享与独占 | 一个 PeerConnection 使用独立 Control DataChannel 和多个业务 DataChannel；手工或自定义信令、按需 STUN/TURN；真实 NAT 与公网路径仍需环境验收 |
+| DNTcpTransportProvider | libp2p TCP、Noise、Yamux | shared、dedicated | 双端 TCP Endpoint 可达；配置监听、公告地址及 allowDial |
+| DNWebRTCTransportProvider | werift、ICE、DTLS、DataChannel | shared、dedicated | 两端有可用的信令交换方式；按网络环境配置 STUN/TURN |
+| DNRelayTransportProvider | libp2p Circuit Relay v2 | shared、dedicated | 配置允许使用的 Relay multiaddr；中继服务和设备预约可用 |
 
-WebRTC 可配置 ICE 服务，并可能通过直接或 TURN 路径连接，不能以网络技术名称替代实际路径观测。当前实现的 `multiplex:true, dedicated:true` 表示一个 PeerConnection 可承载多个业务 Channel，也可为单个 Channel 建立独占连接。Relay 服务端不由 SDK 提供。
+### TCP
 
-### Core：共性的通信资源管理
+适合同机联调、局域网和具有可达地址的网络。监听地址是本地绑定地址，advertiseHosts 是发布给远端的地址，两者不能混为一谈。绑定 `0.0.0.0` 时，必须发布远端实际可访问的网卡地址，不能把 wildcard 地址当作远端拨号地址。
 
-持久设备身份、多来源设备目录、授权聚合、连接选择和复用、共享与独占连接、Group、业务协议注册，以及统一的原始双向字节 Channel。Channel 可以由独占连接、底层 Stream/DataChannel 或应用层帧复用承载；这些是内部绑定方式，不是不同的业务 Channel 类型。可选消息封装，以及设备、连接、通道的状态与事件也由 Core 提供。
+### WebRTC
 
-Core 的公共入口独立于具体网络库，内置实现由宿主装配。实际安装包的按需依赖与 npm 发布仍需完成。
+一个 PeerConnection 使用连接级 Control DataChannel 完成身份绑定；每个业务 Channel 使用独立 Business DataChannel。共享连接上的后续业务 Channel 不重新执行初始 Offer/Answer、ICE 和 DTLS。是否能建立直接路径取决于双方网络、ICE 候选和防火墙；必要时可使用 TURN。
 
-## 开放扩展
+内置 DNManualSignalingExchange 支持手工交换签名信令。若需要自动化，可接入应用已有的定向消息或信令服务。
 
-| 你已有的能力 | 接入方式 | 可以继续复用 |
+### Circuit Relay v2
+
+SDK 提供 Relay 客户端 Transport。部署者需要提供可达的 Relay 服务，设备需要获得有效的 Relay 预约。Relay 只提供网络中继承载，不负责设备账户、应用授权或文件存储。
+
+## Core：共性的设备与连接管理
+
+Core 负责：
+
+- 持久设备身份及公钥绑定。
+- 多来源设备目录与 Endpoint 生命周期。
+- Trust Provider 结果聚合。
+- Transport 候选选择、连接复用和连接资源管理。
+- Group、shared/dedicated 策略。
+- Protocol 注册、Channel 准入及读写生命周期。
+- 网络事件、连接和通道诊断快照。
+
+Core 的公开入口与具体网络库解耦。内置 Provider 在 `devicenet/builtins` 子入口提供；QR、信令和其他工具在 `devicenet/utilities` 子入口提供（npm 包发布后按对应版本使用）。
+
+## 扩展点速查
+
+| 已有能力 | 扩展接口 | 仍可复用 |
 | --- | --- | --- |
-| 账户后台或设备目录 | 自定义 Discovery | DNLocalTrust、TCP、WebRTC、Relay |
-| 企业授权服务 | 自定义 Trust | 现有 Discovery 与 Transport |
-| 成熟安全网络 | 自定义 Transport | 设备目录、Trust、路由与业务接口 |
-| 定向消息服务 | DNSignalingExchange | 使用该信令的具体 Transport |
-| 自有存储或密钥管理 | 对应存储契约 | Core 与内置 Provider |
+| 企业设备目录、HTTP API、MQTT | DNDiscoveryProvider | 内置 Trust 与 Transport |
+| 企业账户或组织授权 | DNTrustProvider | 内置 Discovery 与 Transport |
+| 安全隧道、专有网络 | DNTransportProvider | Core、目录、授权及业务 API |
+| 定向信令服务 | DNSignalingExchange | 使用该交换器的 Transport |
+| 自定义密钥或本地存储 | DNIdentityStore、DNTrustStore、DNManualDeviceStore | Core 和 Provider |
 
-扩展方向不表示项目已经附带所有第三方适配器。外部实现必须满足相应接口和安全约束。
+## 版本与项目定位
 
-## 当前成熟度
+当前版本为 **0.1.0-alpha.1**，适合基于源码进行集成和反馈。DeviceNet 是应用层网络 SDK，不包含账户后台、生产 Relay 服务端、VPN 或上层业务系统。
 
-0.1.0-alpha.1 为源码开发预览。公开仓库目前提供独立 TypeScript/Node.js Core、内置 Provider、文档及 npm 打包/验证配置；npm 包尚未正式发布。完整测试集和真实验证过的 Examples 将分阶段进入公开仓库。网站通过构建不等于网络库已完成生产验收。
-
-重点验证范围包括真实多机、公网 NAT、Relay 预约、授权撤销、并发资源竞争、跨环境兼容与外部 Transport 安全边界；还需完成 WebRTC 单 PeerConnection 多 DataChannel、不同 Channel Binding 的契约一致性及跨通道隔离验证。详见[测试与验收](../contributing/testing.md)。
-
-### 后续建设方向
-
-优先完善统一 Channel Binding 适配、WebRTC 原生多 DataChannel、真实网络测试和 Web Explorer，随后补齐已验收的独立示例与 npm 工程。按实际应用需求扩展平台 Discovery、Trust 和信令，或接入更多成熟传输技术。保留统一业务接口及三类扩展边界，不在 Core 中提前建设上层业务框架。
-
-[为什么选择 DeviceNet](introduction.md) · [组网方案](networking.md) · [架构设计](architecture.md)
+下一步请阅读[架构设计](architecture.md)、[组网方案](networking.md)或[使用指南](../guide/getting-started.md)。

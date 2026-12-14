@@ -1,6 +1,8 @@
 # 实现 DNTrustProvider
 
-Trust 在 Transport 已认证对端身份后决定是否允许通信。它不代替密码学认证，也不能因为设备在目录里就自动授权。
+Trust 在 Transport 已认证实际对端身份后，决定本机是否允许建立或继续使用连接。它不代替密码学认证，也不能因为设备出现在目录里就自动授权。
+
+## 1. 接口
 
 ```ts
 interface DNTrustProvider {
@@ -10,25 +12,47 @@ interface DNTrustProvider {
 }
 ```
 
-| 决策 | 含义 |
-| --- | --- |
-| allow（可选 expiresAt） | 该策略有效授权 |
-| deny | 明确拒绝 |
-| unknown | 策略适用但当前无法可靠确定授权 |
-| not-applicable | 该策略确实不适用 |
+Context 包含连接建立方向、兼容 Transport type、本机 Provider name、Group、发现来源和取消信号。授权判断必须以已认证的 `peer.id` 与 `peer.publicKey` 为依据。
 
-Core 聚合策略：适用 deny/unknown 优先拒绝，至少需要一个有效 allow。全部 not-applicable 不能放行。平台必选策略不得因接口失败、登录退出或不在发现列表中变成 not-applicable 以绕过限制。
+## 2. 决策语义
 
-Context 提供方向、兼容 transportType、本地 providerName、group、来源及取消信号。对端公开公钥必须与可信授权记录匹配。
+| 决策 | 含义 | 聚合效果 |
+| --- | --- | --- |
+| `allow` | 当前策略明确允许，可带 `expiresAt` | 至少需要一个有效 allow |
+| `deny` | 当前策略明确拒绝 | 拒绝 |
+| `unknown` | 策略适用，但无法可靠判断 | 拒绝 |
+| `not-applicable` | 该策略确实不适用于当前连接 | 不单独授予权限 |
 
-## 接入平台授权
+Core 不采用“任意一个策略允许就放行”的简单 OR 逻辑。适用的 deny 或 unknown 会阻止连接；全部 not-applicable 也不会自动放行。平台强制策略不能因为接口失败、退出登录或设备暂时不在发现列表中而变成 not-applicable。
 
-宿主从可信授权 API 获取当前账户有权访问的设备身份及公钥，形成有明确有效期的授权快照。实现 DNTrustProvider 时，authorize 根据此快照判断：管理范围内无授权记录应明确拒绝，策略适用但快照失效时返回 unknown，公钥不匹配时拒绝，只有明确有效的授权才返回 allow。不能从 Discovery 记录推导授权。
+## 3. 接入企业账户授权
 
-实现 onChanged 保存监听器；更新授权快照或撤销时通知监听器相应 DeviceId，让 Core 复核已有连接。宿主调用 network.registerTrust(provider) 注册该实现。
+一个常见实现流程：
 
-当前不附带未经真实测试的独立平台 Trust 源码。
+1. 宿主使用当前账户从可信授权 API 获取可访问设备的 DeviceId、公钥和授权期限。
+2. 将服务端结果保存在有明确租期的授权快照中。
+3. `authorize(peer, context)` 比较实际认证公钥与平台记录。
+4. 管理范围内没有授权记录时明确 deny；服务暂时不可用且无法确认时返回 unknown。
+5. 授权变更、过期或撤销时，通过 `onChanged` 通知 Core 重新验证相关连接。
 
-当前公共 DNTrustProvider 没有 start/stop 接口。初始化、HTTP 同步、账户切换与清理由宿主管理。账户退出应先让策略失效并触发复核，不能简单注销强制策略导致其他策略放行。
+不要根据设备名称、IP、mDNS 来源或“同一账户登录”直接授权。授权 API 返回的公钥必须与实际 Transport 认证的公钥匹配。
 
-授权期限是 Unix 毫秒时间戳。到期、撤销和正常续期需要分别测试；当前短期授权生命周期仍有待回归，生产强制授权方案应先完成安全验收。
+## 4. 注册与生命周期
+
+```ts
+const registration = network.registerTrust(enterpriseTrust)
+await registration.ready
+```
+
+`DNTrustProvider` 没有独立的 start/stop 方法。HTTP 同步、账户切换、缓存和后台刷新由宿主管理；注销 Provider 前，应先明确处理已有连接的复核和撤销语义。
+
+## 5. 验收要点
+
+- 正确公钥、错误公钥和 DeviceId 不匹配。
+- allow、deny、unknown、not-applicable 的组合。
+- 授权过期、正常续期和显式撤销。
+- API 超时、账户退出和授权服务不可用。
+- 已建立连接收到 `onChanged` 后的复核。
+- 并发授权更新与迟到响应。
+
+`DNDeviceState.trust` 是诊断摘要，不是业务授权令牌。即使网络 Trust 通过，应用仍应执行文件、工具和业务资源级授权。

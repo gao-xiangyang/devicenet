@@ -1,12 +1,14 @@
 # 快速开始
 
-DeviceNet 是面向 Node.js 应用的设备通信 SDK。普通应用只需了解如何启动设备、找到并信任对端、注册业务、打开通道和读写数据，不必先理解网络库内部实现。
+本指南带你完成第一次 DeviceNet 集成：运行两个设备、交换设备描述、建立双向信任、注册业务协议并打开 Channel。
 
-> 当前为 0.1.0-alpha.1 源码开发预览。npm 包已完成打包与独立消费者验证配置，但尚未正式发布。以下是实际公共 API 的调用说明，并非已验收的独立示例脚本。可运行示例将在真实通信测试通过后加入仓库。
+## 1. 准备环境
 
-## 1. 安装与构建
+- Node.js 22.18.0 或更高版本。
+- Git。
+- 两个独立的设备状态目录。两个 Runtime 不能共用同一个私钥文件。
 
-需要 Node.js **22.18.0+**。
+当前 alpha 版本从源码运行：
 
 ```bash
 git clone https://github.com/gao-xiangyang/devicenet.git
@@ -15,52 +17,81 @@ npm ci
 npm run build
 ```
 
-构建后的 ESM 入口位于 dist。正式 npm 发布后再使用经过验证的包导入方式。
+## 2. 先运行 Explorer
 
-## 2. 准备设备
+Explorer 是一个完整的参考宿主，已经装配了 Manual、mDNS、Local Trust、TCP、WebRTC、Relay 和消息/文件示例协议。
 
-每个设备运行独立 Runtime，使用不同的持久身份、数据目录与网络监听端口。首次联调可以在同一台电脑上使用 TCP loopback，不需要账户平台、STUN、TURN 或中继。
+在同一台电脑打开两个终端，分别启动两个设备进程：
 
-宿主使用 createDeviceNetwork 创建 Runtime，装配内置 DNManualDiscovery、DNLocalTrust 和 TCP，随后调用 start。DNLocalTrust 需先初始化。装配参数及公开 API 见 [创建设备](basics/devices.md)。
+```bash
+# Build the example bundle once
+npm run clean:examples
+npm run build:examples
 
-双方交换公开设备描述，核对完整 DeviceId 后添加并信任对方。发现不等于信任；本机信任也不代表对端已经授权。
+# Terminal A
+node .examples-dist/examples/device-network-explorer/index.js --state=./data/device-a --web-port=18001 --network-port=19001 --advertise-host=127.0.0.1 --no-mdns
 
-## 3. 注册和访问业务
+# Terminal B
+node .examples-dist/examples/device-network-explorer/index.js --state=./data/device-b --web-port=18002 --network-port=19002 --advertise-host=127.0.0.1 --no-mdns
+```
 
-两端约定同一个业务协议名称，例如 /hello/1。以下是完成设备装配和双向授权后的调用片段，a 和 b 代表两个已启动的 Runtime。
+打开终端打印的两个本地地址。A 页面复制本机连接信息，在 B 页面添加；B 页面也执行一次，确保双方都持有对方的设备描述。然后在两端分别核对 DeviceId 并确认信任。进入消息页打开通道，即可双向发送数据。
 
-```js
-b.handle('/hello/1', async (channel) => {
-  const messages = createMessageChannel(channel, textCodec)
-  const request = await messages.receive()
-  if (!request.done) await messages.send('Hello from B')
-  await messages.closeWrite()
+这两个进程都运行在同一台电脑，所以示例使用 loopback 地址。跨机器时应发布实际可达的 LAN 地址，具体见 [Explorer 使用指南](https://github.com/gao-xiangyang/devicenet/blob/main/examples/device-network-explorer/README.md)。
+
+## 3. 理解最小应用 API
+
+宿主完成 Runtime 装配、启动、设备发现和双方信任后，业务模块只需要注册协议和打开 Channel：
+
+```ts
+// Device B: expose an application protocol
+networkB.handle('/demo/echo/1', async (channel) => {
+  for (;;) {
+    const bytes = await channel.read()
+    if (bytes === null) break
+    await channel.write(bytes)
+  }
+  await channel.closeWrite()
 })
 
-const channel = await a.openChannel(b.localIdentity.id, '/hello/1')
-const messages = createMessageChannel(channel, textCodec)
+// Device A: open the same protocol on Device B
+const channel = await networkA.openChannel(deviceBId, '/demo/echo/1')
 try {
-  await messages.send('Hello from A')
-  await messages.closeWrite()
-  const reply = await messages.receive()
-  if (!reply.done) console.log(reply.value)
-  while (!(await messages.receive()).done) { /* drain */ }
+  await channel.write(new TextEncoder().encode('hello'))
+  await channel.closeWrite()
+
+  const response: Uint8Array[] = []
+  for (;;) {
+    const bytes = await channel.read()
+    if (bytes === null) break
+    response.push(bytes)
+  }
 } finally {
   await channel.close()
 }
 ```
 
-createMessageChannel 和 textCodec 从 Core 公共入口导出。它们是可选的消息分帧辅助工具；使用原始 Channel 时，业务自行处理字节流边界。
+这里的 `networkA`、`networkB` 是已经启动并完成双端授权的 Runtime。Channel 是字节流；如果业务需要消息边界，可以使用可选的 `createMessageChannel`。
 
-- handle：注册可被远端访问的业务。
-- openChannel：按需建立连接并打开业务通道。
-- read/write：传输任意原始字节。
-- closeWrite/close：结束写方向或整个通道。
+## 4. Runtime 装配顺序
 
-退出应用时调用 Runtime 的 stop，清理网络资源。
+每台设备都要独立完成：
 
-## 4. 下一步
+1. 准备持久身份存储。
+2. 创建并初始化本地 Trust 存储。
+3. 创建 Discovery 和 Transport Provider。
+4. 将 Provider 注册到 Runtime。
+5. 启动 Runtime。
+6. 交换设备描述并建立本地信任。
+7. 注册业务协议并打开 Channel。
 
-先阅读 [创建、发现和信任设备](basics/devices.md)、[发送和接收数据](basics/communication.md)、[文件传输](basics/file-transfer.md) 和 [Channel 模型](../overview/channel-model.md)。需要指定网络方式、连接优先级或公网配置时，再进入高级使用；只有内置能力无法满足需求时才需要实现 Provider。
+设备装配的完整字段见[创建设备](basics/devices.md)。希望从代码而不是 Explorer 开始时，可直接阅读 [examples/device-network-explorer/runtime.ts](https://github.com/gao-xiangyang/devicenet/blob/main/examples/device-network-explorer/runtime.ts)，它展示了实际的宿主组合方式。
 
-Web Explorer 和其他完整示例将在实际测试并提交后补充运行说明。
+## 5. 接下来阅读
+
+- [设备管理](basics/devices.md)：DeviceId、Endpoint、设备描述和 Trust。
+- [通信](basics/communication.md)：原始字节流和消息 Codec。
+- [文件传输](basics/file-transfer.md)：流式文件传输、大小限制和完整性校验。
+- [Transport](advanced/transports.md)：TCP、WebRTC、Relay 与 mDNS。
+- [连接策略](advanced/routing.md)：auto/shared/dedicated、Group 和路由。
+- [扩展开发](extending/index.md)：接入自己的平台或网络。

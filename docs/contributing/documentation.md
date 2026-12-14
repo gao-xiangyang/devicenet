@@ -1,19 +1,20 @@
 # 文档维护与网站部署
 
-文档面向三类读者：Overview（产品/架构选型）、Guide（应用与扩展开发者）、Contributing（源码贡献者）。普通用户先了解第一次通信的调用路径，不需要先学习 Provider 或内部类。
+DeviceNet 文档按读者任务组织，仓库中的 Markdown 是内容维护来源，网站只负责导航、搜索和渲染。
 
-## 唯一内容来源
+## 文档分层
 
-- `docs/overview`：项目目的、能力、场景和架构概览。
-- `docs/guide`：快速开始、基础使用、高级使用、扩展开发、API。实际可运行的示例验收通过后再增加示例栏目。
-- `docs/contributing`：开发、内部结构、不变量、测试、文档、发布。
-- `examples/`（后续加入）：真实可运行的示例。新增示例必须附实际运行测试；未通过测试的独立示例不进入仓库。文档可保留说明性的 API 调用片段，但应明确其前置条件。
-- `src/` 公共类型与 TSDoc：TypeDoc 的输入。生成文件在 `docs/guide/api/`，不人工编辑或提交。
-- `website/`：站点配置和首页；读取根目录 docs，不另建人工文档副本。
+| 目录 | 读者 | 内容 |
+| --- | --- | --- |
+| `docs/overview` | 技术决策者、架构师、初次了解项目的开发者 | 项目定位、能力、组网和架构 |
+| `docs/guide` | 应用开发者、平台集成者、Provider 作者 | 快速开始、基础使用、高级配置和扩展开发 |
+| `docs/contributing` | 源码贡献者和维护者 | 开发环境、内部架构、测试、文档与发布 |
+| `examples` | 希望运行或参考完整宿主的开发者 | Explorer、Hub 和业务协议示例 |
+| `src/contracts` 与公开入口 TSDoc | API 使用者 | TypeDoc 自动生成的 API Reference |
 
-## 本地预览
+## 本地预览和构建
 
-在仓库根目录运行：
+在仓库根目录：
 
 ```bash
 npm ci
@@ -28,29 +29,30 @@ npm --prefix website run build
 npm --prefix website run serve
 ```
 
-`website/` 使用 Docusaurus 和 TypeDoc 的 Docusaurus 集成插件。TypeDoc 从 `src/index.ts`、`src/builtins/index.ts`、`src/utilities/index.ts` 生成 API Markdown。Mermaid 图随 Markdown 渲染。当前首次引入站点，需要在能访问 npm 的开发环境生成并提交 website/package-lock.json，验证 API 生成与完整网站构建；之后使用 npm ci 固化依赖。
-
-## GitHub Pages
-
-计划站点地址 `https://gao-xiangyang.github.io/devicenet/`。站点配置已使用对应 url/baseUrl。
-
-1. 审核并合并文档工程到 main。
-2. 在 GitHub 仓库 Settings → Pages 将 Source 设为 GitHub Actions。
-3. `docs.yml` 负责 PR 构建校验；合并到 main 或在 main 上手动执行 Documentation 工作流时自动构建并部署 Pages。首次成功运行后再对外宣传站点地址。
-4. 审核构建日志、首页、三套导航、代码块、Mermaid、API 和源码链接。
-
-不要把 Explorer 放到 Pages 运行：Pages 只能托管静态站点。
+站点使用 Docusaurus，API Reference 由 TypeDoc 集成生成。Mermaid 用于可维护的时序图和流程图；稳定的高层架构图以 SVG 存放在 `docs/overview/images`，并在 README 和文档中复用。
 
 ## 更新规则
 
-| 变更 | 同步维护 |
+| 变更 | 应同步维护 |
 | --- | --- |
-| 新增/修改公共 API | 类型及 TSDoc、使用指南、实际示例和测试 |
-| Provider 行为、协议或配置改变 | 高级/扩展指南、安全说明、回归用例 |
-| 内部实现改变 | 贡献者架构或决策，不给普通教程增加无关内容 |
-| 能力/验收状态改变 | Overview 能力表、README、已知限制 |
-| 发布 | tag、CHANGELOG、npm 包及匹配版本的文档 |
+| 新增或修改公共 API | 公共类型/TSDoc、对应使用指南和可运行示例 |
+| Provider 行为或协议变化 | 能力说明、Transport/扩展指南、安全边界和测试 |
+| 连接策略或 Channel 语义变化 | 架构、Channel 模型、Routing 指南和集成用例 |
+| 新增内置能力 | README、能力表、快速开始或高级指南 |
+| 示例命令和参数变化 | 对应 examples README 和快速开始 |
+| 发布版本 | CHANGELOG、Git tag、npm 包和版本匹配的文档 |
 
-0.x 初期通过 Git tag 保留文档快照，不为每个 Alpha 复制网站。网站应标注它面向开发预览还是已发布版本；稳定版多版本维护出现真实需求后再启用 Docusaurus versioning。文档、示例、源码同一个 PR 提交。
+文档应以任务为中心：先说明读者要完成什么，再给出前置条件、最小调用、关键参数、失败处理和下一步链接。不要让普通用户先理解 Core 内部类；内部实现细节放在 Contributing。
 
-参考：[Docusaurus 部署](https://docusaurus.io/docs/deployment)、[TypeDoc](https://typedoc.org/)、[Docusaurus TypeDoc 集成](https://typedoc-plugin-markdown.org/plugins/docusaurus/quick-start)。
+## 图表规则
+
+- 优先用 Mermaid 表达时序、流程和决策，便于随源码一起审查。
+- 架构图使用简单英文标签，强调职责边界和数据流，不制作宣传海报。
+- 图必须有文字说明；不要只靠图传递安全语义。
+- 图中的可选服务应明确标为 optional，不能把部署方设施画成 SDK 内置能力。
+
+## GitHub Pages
+
+文档站地址为 `https://gao-xiangyang.github.io/devicenet/`。`.github/workflows/docs.yml` 会在 PR 上构建校验，并在 main 更新后构建和部署 Pages。部署后应检查首页、导航、代码块、Mermaid、SVG 和 API Reference。
+
+Explorer 是本地 Node.js 应用，不能部署到 GitHub Pages；Pages 只托管静态文档。

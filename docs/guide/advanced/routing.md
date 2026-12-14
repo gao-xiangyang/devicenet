@@ -1,47 +1,109 @@
-# 连接优先级与多通道
+# 连接策略、Group 与路由
 
-默认 openChannel(deviceId, protocol) 由 Core 获取合适连接。业务无需调用 Transport.dial。
+DeviceNet 将连接复用、业务分组和 Transport 路由分别建模。它们解决不同问题，不应互相替代。
 
-## 选择连接方式
+## 1. 连接策略
 
-```js
-await network.openChannel(peerId, '/app/control/1', {
-  transport: 'tcp', connection: 'shared', group: 'control', timeoutMs: 5000
+`openChannel(deviceId, protocol, options)` 的 `connection` 支持：
+
+| 策略 | 行为 |
+| --- | --- |
+| `auto` | 优先复用符合条件的健康共享连接；需要新建时根据配置和 Transport 能力选择承载模式 |
+| `shared` | 只使用支持 multiplex 的共享连接；不降级为 dedicated |
+| `dedicated` | 为当前业务 Channel 新建独占逻辑连接 |
+
+Transport 的 `multiplex` 和 `dedicated` 是两项独立能力。一个 Transport 可以同时支持共享连接和独占连接。
+
+```ts
+const channel = await network.openChannel(peerId, '/app/session/1', {
+  connection: 'shared',
+  group: 'interactive'
 })
 ```
 
-transport 指本机 Provider name，不是 wire type；显式指定应严格限制，不隐式回退到别的 Provider。
+## 2. Group
 
-| 策略 | 含义 |
-| --- | --- |
-| auto | 优先复用符合条件的健康连接；新建按配置选路并选择支持的承载模式 |
-| shared | 仅可使用支持 multiplex 的连接 |
-| dedicated | 新建专用逻辑安全连接，拨号方开启唯一业务通道 |
-
-## 按业务分组设置路由
-
-在 createDeviceNetwork 的 options 中设置：
+Group 定义连接池隔离边界。同一个 Connection 只属于一个 Group 和一种 usage；同一 Group 可以拥有多条 Connection。
 
 ```ts
 const groups = {
-  default: {transports: ['tcp', 'webrtc', 'relay'], transportOrder: ['tcp', 'webrtc', 'relay']},
-  bulk: {transports: ['tcp', 'relay'], transportOrder: ['tcp', 'relay']}
+  default: {
+    transports: ['tcp', 'webrtc', 'relay'],
+    transportOrder: ['tcp', 'webrtc', 'relay']
+  },
+  bulk: {
+    transports: ['tcp', 'relay'],
+    transportOrder: ['relay', 'tcp']
+  },
+  control: {
+    transports: ['tcp', 'webrtc'],
+    transportOrder: ['tcp', 'webrtc']
+  }
 }
+
+const network = createDeviceNetwork({
+  identityStore,
+  groups
+})
 ```
 
-transports 为允许范围，transportOrder 为新建候选优先级。所有名字必须是实际注册的 Provider。已有健康共享连接可能先复用，优先级并不意味着自动迁移活跃连接。安全失败不应被其他路径回退掩盖。Group 形成连接复用隔离，不是用户账户、流量优先级、带宽保障或 QoS。
+- `transports`：该 Group 允许使用的本机 Provider name。
+- `transportOrder`：新建连接时的候选偏好顺序。
+- 未配置的 Group 使用 Core 默认策略。
+- 所有配置名称都必须与实际注册的 Provider name 一致。
 
-注意区分三个维度：
-- **Group**：决定哪些 Channel 可以共享同一个连接池边界。
-- **Route**：决定从哪些 Transport/Connection 中选择路径。
-- **Priority / QoS**：决定同一承载上不同 Channel 的待发送数据如何排队、限速和调度。当前公共 API 尚未提供通道优先级保证，不能用 Group 冒充优先级。
+Group 不是用户或租户权限、物理网络隔离、带宽保障或 QoS。业务授权仍需在应用层执行。
 
-Channel 不等同于底层 Stream。Transport 可以通过独占承载、Stream/DataChannel 或带 Channel ID 的帧复用来实现同一 Channel 契约，详见[Channel 模型](../../overview/channel-model.md)。
+## 3. 显式选择路径
 
-## 查看实际连接
+```ts
+const fileChannel = await network.openChannel(peerId, '/app/file/1', {
+  transport: 'relay',
+  connection: 'dedicated',
+  group: 'bulk',
+  timeoutMs: 30_000,
+  signal: abortController.signal
+})
+```
 
-`getConnections(peerId)` 与 `getChannels(peerId)` 返回本地诊断快照。通过 Channel 的 connectionId 验证共享。实际 path 只能来自 Provider；unknown 表示没有足够信息，不要推测。
+`transport` 是本机 Provider name。显式指定后若该 Provider 不可用或无法匹配 Endpoint，应返回错误，而不是静默改用其他网络。
 
-`connect(id)` 用于主动获取共享连接。当前 WebRTC Provider 支持 multiplex，因此可以先建立共享 PeerConnection，再由后续 `openChannel()` 复用它。选择 `dedicated` 时仍会为当前业务 Channel 建立独占连接。`disconnect(id)` 断开相关连接，不会删除设备目录或本地授权。
+`signal` 用于取消正在等待的拨号或通道打开；`timeoutMs` 控制本次操作期限。应用取消后应清理对应业务任务。
 
-当前并发槽位与短期授权边界仍需回归，不应把连接池表现当成实时最优路径或生产 SLA。
+## 4. 预先建立连接
+
+`network.connect(deviceId, options)` 可用于在业务 Channel 打开前主动建立共享连接：
+
+```ts
+const connection = await network.connect(peerId, {
+  transport: 'webrtc',
+  group: 'interactive',
+  timeoutMs: 20_000
+})
+
+const session = await network.openChannel(peerId, '/app/session/1', {
+  transport: 'webrtc',
+  connection: 'shared',
+  group: 'interactive'
+})
+```
+
+这适合希望先完成连接建立、随后按需打开多个业务 Channel 的场景。连接建立方向不决定共享连接上业务 Channel 的创建方向。
+
+## 5. 查看实际连接
+
+- `getConnections(peerId)`：连接状态、Provider、Group、usage 和路径诊断。
+- `getChannels(peerId)`：业务 Channel 状态及其 `connectionId`。
+- `getDeviceState(peerId)`：设备发现、信任和连接摘要。
+
+只有 Provider 能报告实际选中的路径。若底层没有提供足够信息，`path.kind` 应为 `unknown`，不要根据配置推测它一定直连或中继。
+
+## 6. 三个维度不要混淆
+
+| 概念 | 决定什么 | 不决定什么 |
+| --- | --- | --- |
+| Group | 哪些 Channel 可以共享同一连接池边界 | 优先级、带宽或业务授权 |
+| Route | 从哪些 Transport / Connection 选择路径 | 消息调度和业务权限 |
+| Priority / QoS | 待发送数据的排队、限速和调度 | 当前不是公共 Channel API 保证 |
+
+当前公共 API 不承诺 Channel priority / QoS，也不承诺跨连接无损迁移或自动重放。需要业务级恢复时，应由应用协议定义幂等、确认和重试。

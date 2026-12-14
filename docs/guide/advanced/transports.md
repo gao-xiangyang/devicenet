@@ -1,63 +1,148 @@
-# 选择网络连接方式
+# 选择和配置 Transport
 
-普通应用使用 openChannel 即可。只有需要特定网络条件时才选择内置 Provider。
+普通业务直接调用 `openChannel` 即可。只有需要控制网络路径或连接复用时，才需要显式配置 Transport。
 
-## 内置能力
+## 1. 内置 Provider
 
-| Provider | 适用场景 | 注意 |
+| Provider | 底层实现 | 适用场景 |
 | --- | --- | --- |
-| DNTcpTransportProvider | 同机、局域网或公网可达 TCP | 监听和公告真实地址；限制 allowDial |
-| DNRelayTransportProvider | 经指定 Circuit Relay v2 中继 | 需要已配置的外部 Relay 与真实预约 |
-| DNWebRTCTransportProvider | 通过 ICE 协商网络路径 | 同一 PeerConnection 支持多个独立 DataChannel，也可请求独占连接；需可互通的信令 |
-| DNMdnsDiscoveryProvider | 局域网自动发现 | 仅交换已发布 Endpoint；不授信 |
-| DNManualDiscoveryProvider | 手工交换设备描述 | 可持久化；不授信 |
-| DNLocalTrustProvider | 用户明确确认远端身份 | 宿主先 init，注册后使用 |
+| DNTcpTransportProvider | libp2p TCP、Noise、Yamux | 同机、局域网、可达 TCP 网络 |
+| DNWebRTCTransportProvider | werift、ICE、DTLS、DataChannel | 跨网络协商数据路径 |
+| DNRelayTransportProvider | libp2p Circuit Relay v2 | 通过指定 Relay 服务建立连接 |
 
-TCP 的装配流程见 [创建设备](../basics/devices.md)。构造参数有 name、type、listen、advertiseHosts、capabilities、maxPending、dialTimeoutMs、closeTimeoutMs、allowDial。`name` 是本地 Provider 实例名称；`type` 是双方兼容的 Endpoint 类型。`allowDial` 应明确限制允许的地址范围，不要对来自未知设备的任意目标开放访问。
+三个 Provider 都实现同一个 DNTransportProvider 契约。业务层不需要针对不同 Transport 编写不同 Channel API。
 
-## mDNS
+## 2. TCP
 
-```js
+`DNTcpTransportProvider` 的主要配置：
+
+| 字段 | 作用 |
+| --- | --- |
+| name | 本机 Provider 实例名称，供 route 和 Channel options 引用 |
+| type | 远端 Endpoint 使用的 wire compatibility ID |
+| listen | 本机监听地址和端口 |
+| advertiseHosts | 发布给远端拨号的主机地址 |
+| capabilities | 声明是否支持 shared / dedicated |
+| maxPending | Provider 允许的待处理连接上限 |
+| dialTimeoutMs | 拨号超时 |
+| closeTimeoutMs | 关闭等待期限 |
+| allowDial | 本地出站地址白名单 |
+
+```ts
+const tcp = new DNTcpTransportProvider({
+  name: 'tcp',
+  type: 'tcp',
+  listen: { host: '0.0.0.0', port: 18888 },
+  advertiseHosts: ['192.168.1.20'],
+  capabilities: { multiplex: true, dedicated: true },
+  maxPending: 32,
+  dialTimeoutMs: 10_000,
+  closeTimeoutMs: 5_000,
+  allowDial: address => address.host.startsWith('192.168.1.')
+})
+
+network.registerTransport(tcp)
+```
+
+`listen.host` 是本机绑定地址；`advertiseHosts` 是远端使用的可达地址。绑定 `0.0.0.0` 时不要公告 `0.0.0.0`。同机联调可公告 `127.0.0.1`；跨机器应公告真实 LAN 或公网地址。allowDial 应按应用策略限制可访问的目标。
+
+## 3. mDNS Discovery
+
+mDNS 是 Discovery，不是 Transport。它会读取 Transport 发布的 TCP Endpoint，并在局域网公告设备描述。
+
+```ts
 const mdns = new DNMdnsDiscoveryProvider({
-  serviceName: 'office-pc', deviceName: 'Office PC', ttlMs: 30_000,
+  serviceName: 'office-pc',
+  deviceName: 'Office PC',
+  ttlMs: 15_000,
   transport: 'tcp'
 })
 network.registerDiscovery(mdns)
 ```
 
-宿主须注册能发布可达 TCP 地址的 Transport。不同网络、防火墙、网卡及组播限制影响发现。mDNS 实际双机测试仍需要验收。不要通过 mDNS 自动授权。
+网络必须允许 mDNS 组播。多个网卡、多个服务实例和防火墙规则会影响可见性。mDNS 只帮助发现设备，不授予信任。
 
-## Relay
+## 4. WebRTC
 
-```js
+`DNWebRTCTransportProvider` 使用独立的信令交换依赖：
+
+```ts
+const signaling = new DNManualSignalingExchange()
+const webrtc = new DNWebRTCTransportProvider({
+  name: 'webrtc',
+  type: 'webrtc',
+  signaling,
+  signalingName: 'manual',
+  dialTimeoutMs: 20_000,
+  iceServers: [
+    { urls: 'stun:stun.example.net:3478' }
+  ]
+})
+network.registerTransport(webrtc)
+```
+
+`signalingName` 会写入 WebRTC Endpoint，用于匹配双方使用的信令通道。双方必须能通过该通道交换兼容的 Offer、Answer 和 ICE 信息。
+
+使用 ManualSignalingExchange 时，宿主负责展示或传递签名信令：
+
+```ts
+const stopListening = signaling.onOutgoing(text => {
+  showForManualTransfer(text)
+})
+
+// On the receiving device:
+await signaling.importMessage(textFromPeer)
+```
+
+内置 ManualSignalingExchange 会验证信令签名、目标设备、期限、消息大小和重放。不要把独立信令签名当作 WebRTC DTLS 身份绑定的替代品。
+
+### ICE、STUN 与 TURN
+
+- STUN 用于发现可用的公网候选地址。
+- TURN 在无法直连时转发 WebRTC 数据。
+- 是否需要 TURN 取决于双方 NAT、防火墙和网络策略。
+- TURN 凭据应由可信后端按需签发短期凭据，不要写入源码或公开设备描述。
+
+当前 Provider 声明 `multiplex: true` 和 `dedicated: true`。一个 PeerConnection 使用连接级 Control DataChannel 完成设备身份认证，每个业务 Channel 使用独立 Business DataChannel。共享连接上的后续业务 Channel 不重新执行初始 Offer/Answer、ICE 和 DTLS。
+
+## 5. Circuit Relay v2
+
+```ts
 const relay = new DNRelayTransportProvider({
-  name: 'relay', type: 'relay/1',
-  capabilities: {multiplex: true, dedicated: true},
+  name: 'relay',
+  type: 'relay',
+  capabilities: { multiplex: true, dedicated: true },
   config: {},
-  relayAddresses: [configuredRelayMultiaddr]
+  relayAddresses: [
+    '/ip4/203.0.113.10/tcp/4001/p2p/<relay-peer-id>'
+  ]
 })
 network.registerTransport(relay)
 ```
 
-configuredRelayMultiaddr 是部署者提供的真实、受信中继 multiaddr，包含中继 PeerId。没有配置中继白名单时不得假设可以拨号。远端设备需要实际发布对应预约地址。SDK 不部署 Relay 服务端；预约续期、失效与恢复尚需实际服务验收。
+`relayAddresses` 是部署方允许使用的 Relay multiaddr 白名单。远端设备需要通过相应的预约机制发布可用 Relay Endpoint。SDK 提供客户端 Transport，不部署 Relay 服务端。
 
-## WebRTC
+Relay 只改变网络承载路径，不改变业务 Protocol 或 Channel API。连接是否建立仍取决于 Relay 可达性、预约状态和双方授权。
 
-```js
-const signaling = new DNManualSignalingExchange()
-const rtc = new DNWebRTCTransportProvider({
-  name: 'webrtc', type: 'webrtc/1', signaling,
-  signalingName: 'manual',
-  dialTimeoutMs: 120_000,
-  iceServers: configuredIceServers
+## 6. 严格选择 Transport
+
+`DNChannelOptions.transport` 使用本机 Provider 的 `name`，不是 Endpoint 的 `type`：
+
+```ts
+const channel = await network.openChannel(peerId, '/app/control/1', {
+  transport: 'tcp',
+  connection: 'shared',
+  group: 'control',
+  timeoutMs: 5_000
 })
-network.registerTransport(rtc)
-const dispose = signaling.onOutgoing(text => displayForManualCopy(text))
-// 由另一端在其本机 signaling.importMessage(text) 导入。
 ```
 
-装配的 DNManualSignalingExchange 必须在发送前有 onOutgoing 接收者。两端使用兼容 type 与 signalingName，交换器由宿主决定。Offer/Answer 属于一次协商，不是长期设备目录数据。手工交互必须同时设置 Core 请求 timeoutMs/limits 与 Provider 期限，不能只延长 UI 倒计时。
+显式指定 Transport 时，Core 不应静默回退到另一种 Provider。若希望 Core 在允许范围内选择路径，请使用 Group route 配置，见[连接策略](routing.md)。
 
-configuredIceServers 来自真实 STUN/TURN 配置，不在公开文档中写入凭据。WebRTC 可能直连或 TURN 中继；不能只因使用 WebRTC 就认定打洞成功。实际路径未被底层确认时显示 unknown。
+## 7. 选型建议
 
-WebRTC 的 Provider 能力声明为 `multiplex:true, dedicated:true`。一个 PeerConnection 只有一个连接级 Control DataChannel，用于设备身份认证。每个业务 DNChannel 使用独立的 Business DataChannel，并适配成 DNChannelIO。后续业务通道复用已有 PeerConnection，不重新执行 Offer/Answer、ICE 或 DTLS。DataChannel 本身是消息接口，Adapter 负责分片、连续字节流、缓冲背压、半关闭、关闭和错误隔离，单条业务 DataChannel 的失败不关闭共享 PeerConnection。详见[Channel 模型](../../overview/channel-model.md)。
+- 同机、局域网和可达 TCP：优先 TCP。
+- NAT 环境且双方能协商：使用 WebRTC，按需配置 STUN/TURN。
+- 需要经指定基础设施中继：使用 Circuit Relay v2。
+- 需要企业目录或账户授权：增加 Discovery / Trust，不必因此替换 Transport。
+- 需要专有网络：实现自定义 Transport，保持 DNChannelIO 契约。

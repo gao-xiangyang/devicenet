@@ -1,8 +1,8 @@
 # 实现 DNDiscoveryProvider
 
-Discovery 的职责是交换公开设备描述；它不生成 Transport 连接地址，不执行拨号，也不授予信任。
+Discovery 的职责是交换公开设备描述。它不拨号、不授予信任，也不负责生成 Transport 的真实 Endpoint。
 
-## 接口
+## 1. 接口与 Context
 
 ```ts
 interface DNDiscoveryProvider {
@@ -14,39 +14,59 @@ interface DNDiscoveryProvider {
 
 | Context | 用途 |
 | --- | --- |
-| localIdentity | 本机 DeviceId 和公开公钥 |
-| getLocalEndpoints() | Transport 当前发布的连接描述 |
-| onLocalEndpointsChanged(listener) | 监听本机地址变化 |
-| announce(device) | 新增或更新本发现来源的远端设备 |
-| remove(deviceId) | 移除本发现来源的记录 |
-| signal | Provider 生命周期取消 |
+| `localIdentity` | 本机 DeviceId 和公开公钥 |
+| `getLocalEndpoints()` | Transport 当前发布的连接描述 |
+| `onLocalEndpointsChanged(listener)` | 监听本机 Endpoint 变化 |
+| `announce(device)` | 新增或更新本 Discovery 来源的远端设备 |
+| `remove(deviceId)` | 移除本 Discovery 来源的记录 |
+| `signal` | Provider 生命周期取消信号 |
 
-## HTTP 轮询接入流程
+Endpoint 应由 Transport 根据真实监听、预约或协商能力发布。Discovery 不要自己猜测端口、网卡地址或可达性。
+
+## 2. HTTP 设备目录的典型流程
 
 ```mermaid
 sequenceDiagram
     participant T as Transport
-    participant C as Core
+    participant C as DeviceNet Core
     participant D as HTTP Discovery
-    participant S as 设备目录
-    T->>C: publishEndpoints
-    D->>C: getLocalEndpoints
-    D->>S: PUT 本机公开描述
-    D->>S: GET 设备列表
-    S-->>D: 完整可信目录快照
-    D->>C: announce / remove
+    participant S as Device Directory API
+    T->>C: publishEndpoints()
+    D->>C: getLocalEndpoints()
+    D->>S: Publish local device description
+    D->>S: Fetch authorized device list
+    S-->>D: Device descriptions
+    D->>C: announce() / remove()
 ```
 
-建议由接入方实现串行 HTTP 轮询。start 中保留 DNDiscoveryContext，使用 localIdentity 和 getLocalEndpoints 上报本机公开描述，再获取设备列表并校验数据。仅在获得成功且完整的快照后，对远端设备调用 announce/remove。失败请求不等于空列表。
+接入方可以使用 PUT 上报本机描述、GET 获取当前账户可见设备列表，但具体 API、字段、分页和鉴权由平台决定。实现时应注意：
 
-可以采用 PUT devices/{deviceId} 和 GET devices（全量 JSON 数组）作为平台 API 的设计示意，真实 URL、字段及授权方式由接入方决定。HTTP 设备目录必须在服务端验证设备与账户归属、签发合理租期并隔离不同账户。
+- 使用当前已登录账户的授权上下文，服务端必须校验设备与账户归属。
+- 描述中包含 DeviceId、公钥、Endpoint 和合理的租期。
+- 只有获得成功且完整的目录快照后，才根据快照移除旧记录；请求失败不等于空列表。
+- 处理分页、版本、账号切换、过期、限流、迟到响应和取消。
+- Endpoint 变化后合并上报，不要持续发布过期地址。
+- Provider 停止时调用 `context.remove` 清理自己的来源，不影响其他 Discovery 来源。
 
-实现 DNDiscoveryProvider 后，宿主调用 network.registerDiscovery(provider)，并在 Runtime 启动后等待返回的 registration.ready。运行期间注册亦使用相同契约。
+## 3. 注册 Provider
 
-当前不附带未经实网测试的独立 HTTP Provider 源码。
+```ts
+const registration = network.registerDiscovery(httpDiscovery)
+await registration.ready
 
-初版可在每次轮询上报 Endpoint；需要及时更新时，订阅变化后合并上报。只根据成功的完整列表执行删除；独立处理分页、版本、账号切换、过期、限流、迟到响应和取消。停止时清除本来源；其他发现来源仍可保留该设备。
+// When no longer needed:
+await registration()
+```
 
-## 验收
+Provider 可以在 Runtime 启动前注册，也可以在运行期间注册。返回的 registration 包含 `ready` Promise，用于观察启动结果。
 
-测试新增、更新、删除、空列表、HTTP 失败、失效记录、非法身份、取消、同名重新注册及多来源合并。拒绝将 `presence.online` 当作实际连接或信任。
+## 4. 验收要点
+
+- 新设备、设备更新、删除和来源合并。
+- 空目录与请求失败的区别。
+- 非法 DeviceId、公钥与 Endpoint。
+- Endpoint 更新、过期、账号切换和分页。
+- Provider stop、AbortSignal 和重新注册。
+- 同一设备来自多个来源时，移除其中一个来源不会删除其他来源。
+
+Presence（online/offline/unknown）只是 Discovery 提供的提示，不代表已建立 Connection，也不代表 Trust 已通过。
