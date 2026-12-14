@@ -124,6 +124,7 @@ button.small { padding: 4px 10px; font-size: 12px; }
 .peer-head h2 { margin: 0 0 2px; font-size: 18px; }
 .peer-id { word-break: break-all; color: var(--muted); }
 .badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.peer-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .badge { padding: 3px 10px; border-radius: 999px; font-size: 12px; background: #eef0f3; color: var(--muted); }
 .badge.ok { background: var(--ok-soft); color: var(--ok); }
 .badge.warn { background: var(--warn-soft); color: var(--warn); }

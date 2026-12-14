@@ -19,6 +19,7 @@ const advertiseHosts = explicitHost !== undefined ? [explicitHost]
   : networkHost === '0.0.0.0' || networkHost === '::' ? listAdvertiseHosts() : [networkHost]
 const mdns = !args.includes('--no-mdns')
 const webrtc = !args.includes('--no-webrtc')
+const hubUrl = option('hub')
 const name = option('name') ?? `${userInfo().username}@${hostname()}`
 const relayAddresses = (option('relay') ?? '').split(',').map((item) => item.trim()).filter((item) => item.length > 0)
 const iceServers: Array<{ urls: string; username?: string; credential?: string }> = []
@@ -33,7 +34,7 @@ for (const value of args.filter((item) => item.startsWith('--turn='))) {
 
 async function main(): Promise<void> {
   await mkdir(stateDir, { recursive: true })
-  const explorer = createExplorerRuntime({ stateDir, name, networkHost, networkPort, advertiseHosts, mdns, relayAddresses, webrtc, iceServers })
+  const explorer = createExplorerRuntime({ stateDir, name, networkHost, networkPort, advertiseHosts, mdns, relayAddresses, webrtc, iceServers, hubUrl })
   await explorer.start()
   const server = await startExplorerServer(explorer, { host: webHost, port: webPort, stateDir })
   console.log(`Device Network Explorer  http://${webHost}:${server.port}`)

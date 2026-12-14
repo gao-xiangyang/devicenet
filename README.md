@@ -96,7 +96,7 @@ npm ci
 npm run build
 ```
 
-DeviceNet is currently a **0.1.0-alpha.1 development preview**. The npm package configuration and independent-consumer verification are merged, but the package is not yet published. Runnable examples will be added after real communication tests.
+DeviceNet is currently a **0.1.0-alpha.1 development preview**. The npm package configuration and independent-consumer verification are merged, but the package is not yet published. Runnable examples are available under `examples/`, including the browser Explorer and local test Hub.
 
 ## Documentation
 

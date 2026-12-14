@@ -91,7 +91,7 @@ export class HubClient implements C.DNTransportProvider {
     this.socket?.close(1000, 'client stopped')
     this.socket = undefined
     this.context = undefined
-    this.known.clear()
+    this.clearKnown()
   }
 
   private setState(state: HubClientState): void {
@@ -131,7 +131,7 @@ export class HubClient implements C.DNTransportProvider {
       settled = true
       if (stale()) return
       this.clearTimers()
-      this.known.clear()
+      this.clearKnown()
       this.socket = undefined
       this.setState('offline')
       this.scheduleReconnect()
@@ -144,6 +144,12 @@ export class HubClient implements C.DNTransportProvider {
   private clearTimers(): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
     this.heartbeatTimer = undefined
+  }
+
+  private clearKnown(): void {
+    if (this.known.size === 0) return
+    this.known.clear()
+    this.options.onDevices([])
   }
 
   private scheduleReconnect(): void {
@@ -197,6 +203,7 @@ export class HubClient implements C.DNTransportProvider {
         // 鐞氼偅妲戠涵顔藉珕缂佹繃妞傛稉宥夊櫢鐠囨洩绱伴崥灞肩娑擃亜甯崶鐘辩窗娑撯偓閻╃顫﹂幏鎺嬧偓淇玡neration 閸旂姳绔撮敍宀冾唨鏉╂瑦娼潻鐐村复閻ㄥ嫬鎮楃紒顓濈皑娴犺泛鍙忛柈銊ょ稊鎼?
         this.generation++
         this.clearTimers()
+        this.clearKnown()
         this.socket?.close(4003, message.reason)
         this.socket = undefined
         this.setState('offline')

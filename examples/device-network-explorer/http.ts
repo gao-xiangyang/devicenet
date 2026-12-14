@@ -89,6 +89,17 @@ const ROUTES: Record<string, Route> = {
     explorer.removePeer(requireDeviceId(body))
     return { ok: true }
   },
+  async 'api/peers/trust'(explorer, body) {
+    const deviceId = requireDeviceId(body)
+    const device = explorer.runtime.getDevice(deviceId)
+    if (!device?.publicKey) throw new Error('设备描述中没有公钥')
+    await explorer.runtime.trust(deviceId, device.publicKey)
+    return { ok: true }
+  },
+  async 'api/peers/revoke'(explorer, body) {
+    await explorer.runtime.revokeTrust(requireDeviceId(body))
+    return { ok: true }
+  },
   /** 主动建一条连接，不开业务通道 */
   async 'api/connect'(explorer, body) {
     return publicConnection(await explorer.runtime.connect(requireDeviceId(body), connectOptions(body)))
@@ -207,6 +218,7 @@ function state(explorer: ExplorerRuntime, session: Session): unknown {
       name: explorer.name,
       endpoints: runtime.getLocalEndpoints(),
       discovery: explorer.discovery,
+      hub: explorer.hubState === undefined ? null : { state: explorer.hubState, deviceCount: explorer.hubDeviceCount },
     },
     devices,
     connections: runtime.getConnections().map(publicConnection),

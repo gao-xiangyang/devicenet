@@ -10,6 +10,8 @@ import { DNTcpTransportProvider } from '../../src/builtins/transport/libp2p/tcp.
 import { DNWebRTCTransportProvider } from '../../src/builtins/transport/webrtc/transport.js'
 import { DNManualSignalingExchange } from '../../src/utilities/signaling/manual.js'
 import { decodeDeviceQr, validateDeviceAdvertisement } from '../../src/utilities/qr.js'
+import { HubClient, type HubClientState } from '../device-network-hub/lib/client.js'
+import { attachSignalingToHub } from '../device-network-hub/lib/signaling.js'
 import { runMessageHandler, type ChatEvent } from './protocols/message.js'
 import { runFileHandler, type FileTransferResult } from './protocols/file.js'
 
@@ -23,6 +25,7 @@ export interface ExplorerRuntimeOptions {
   readonly relayAddresses?: readonly string[]
   readonly webrtc?: boolean
   readonly iceServers?: readonly { readonly urls: string; readonly username?: string; readonly credential?: string }[]
+  readonly hubUrl?: string
 }
 
 export type ExplorerEvent = C.DNNetworkEvent | ChatEvent | FileTransferResult
@@ -35,6 +38,8 @@ export interface ExplorerRuntime {
   readonly records: readonly ExplorerRecord[]
   readonly chatChannels: ReadonlyMap<string, C.DNChannel>
   readonly signalingOutbox: readonly string[]
+  readonly hubState: HubClientState | undefined
+  readonly hubDeviceCount: number
   addPeer(text: string): Promise<{ id: C.DeviceId; created: boolean }>
   removePeer(id: C.DeviceId): void
   importSignaling(text: string): Promise<void>
@@ -61,6 +66,7 @@ export function createExplorerRuntime(options: ExplorerRuntimeOptions): Explorer
   const manual = new DNManualDiscoveryProvider(new DNFileManualDeviceStore(path.join(options.stateDir, 'devices.json')))
   const trust = new DNLocalTrustProvider(new DNFileTrustStore(path.join(options.stateDir, 'trust.json')))
   const signaling = new DNManualSignalingExchange()
+  let networkStarted = false
   const network = createDeviceNetwork({
     identityStore: new DNFileIdentityStore(path.join(options.stateDir, 'identity.key')),
     manualDiscovery: manual,
@@ -68,6 +74,22 @@ export function createExplorerRuntime(options: ExplorerRuntimeOptions): Explorer
   })
   network.registerDiscovery(manual)
   network.registerTrust(trust)
+  const hubDevices = new Map<C.DeviceId, C.DNDeviceAdvertisement>()
+  let hubDiscoveryContext: C.DNDiscoveryContext | undefined
+  const publishHubDevices = (): void => {
+    if (!hubDiscoveryContext) return
+    for (const device of hubDevices.values()) hubDiscoveryContext.announce(device)
+  }
+  const hubDiscovery: C.DNDiscoveryProvider = {
+    name: 'hub',
+    start(context) {
+      hubDiscoveryContext = context
+      publishHubDevices()
+    },
+    stop() {
+      hubDiscoveryContext = undefined
+    },
+  }
   const advertiseHosts = options.advertiseHosts.length > 0 ? options.advertiseHosts : ['127.0.0.1']
   network.registerTransport(new DNTcpTransportProvider({
     name: 'tcp', type: 'tcp', listen: { host: options.networkHost, port: options.networkPort },
@@ -84,11 +106,37 @@ export function createExplorerRuntime(options: ExplorerRuntimeOptions): Explorer
   }))
   if (options.mdns) network.registerDiscovery(new DNMdnsDiscoveryProvider({ serviceName: options.name, ttlMs: 15_000, transport: 'tcp', host: advertiseHosts[0] }))
 
+  let hub: HubClient | undefined
+  if (options.hubUrl !== undefined) {
+    hub = new HubClient({
+      url: options.hubUrl,
+      name: options.name,
+      getEndpoints: () => networkStarted ? network.getLocalEndpoints() : [],
+      // Hub registration provides discovery data. It does not grant local Trust.
+      onDevices: (devices) => {
+        const next = new Map(devices.map((device) => [device.id, device] as const))
+        for (const deviceId of hubDevices.keys()) {
+          if (!next.has(deviceId)) hubDiscoveryContext?.remove(deviceId)
+        }
+        hubDevices.clear()
+        for (const [deviceId, device] of next) hubDevices.set(deviceId, device)
+        publishHubDevices()
+      },
+      onDeliver: (text) => { void signaling.importMessage(text).catch(() => {}) },
+    })
+    network.registerDiscovery(hubDiscovery)
+    network.registerTransport(hub)
+    attachSignalingToHub(signaling, hub)
+  }
+
   const record = (event: ExplorerEvent): void => {
     records.push({ seq: ++sequence, at: Date.now(), event })
     if (records.length > MAX_RECORDS) records.splice(0, records.length - MAX_RECORDS)
   }
   network.subscribe(record)
+  network.subscribe((event) => {
+    if (event.type === 'local-endpoints-updated') hub?.refresh()
+  })
   signaling.onOutgoing((text) => {
     signalingOutbox.push(text)
     if (signalingOutbox.length > MAX_OUTGOING_SIGNALING) signalingOutbox.splice(0, signalingOutbox.length - MAX_OUTGOING_SIGNALING)
@@ -111,6 +159,8 @@ export function createExplorerRuntime(options: ExplorerRuntimeOptions): Explorer
     records,
     chatChannels,
     signalingOutbox,
+    get hubState() { return hub?.state },
+    get hubDeviceCount() { return hubDevices.size },
     async addPeer(text) {
       const peer = parsePeerDescription(text)
       if (peer.publicKey === undefined) throw new Error('连接信息里没有公钥')
@@ -129,7 +179,12 @@ export function createExplorerRuntime(options: ExplorerRuntimeOptions): Explorer
     onFile(listener) { onFile = listener },
     isLocallyTrusted(deviceId, publicKey) { return trust.isTrusted(deviceId, publicKey) },
     record,
-    async start() { await trust.init(); await network.start() },
+    async start() {
+      await trust.init()
+      await network.start()
+      networkStarted = true
+      hub?.refresh()
+    },
     async stop() { await network.stop() },
   }
 }

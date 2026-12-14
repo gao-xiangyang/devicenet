@@ -65,6 +65,10 @@ function setStatus(id, message) {
 function renderSelf() {
   $('selfName').textContent = snapshot.me.name
   $('selfId').textContent = snapshot.me.id
+  const hub = snapshot.me.hub
+  $('footDiscovery').textContent = hub
+    ? `Hub ${hub.state} · ${hub.deviceCount} online`
+    : `Discovery ${snapshot.me.discovery.mdns ? 'mDNS + manual' : 'manual'}`
   const box = $('selfEndpoints')
   const signature = JSON.stringify(snapshot.me.endpoints)
   if (signature === box.dataset.signature) return
@@ -166,6 +170,8 @@ function renderWork() {
     badges.dataset.signature = badgeSignature
     badges.innerHTML = `${badge(trust, device.trusted ? 'ok' : 'warn')}${badge(inbound, device.trust === 'allowed' ? 'ok' : device.trust === 'denied' || device.trust === 'revoked' ? 'bad' : '')}`
   }
+  $('trustPeer').classList.toggle('hidden', device.trusted)
+  $('revokePeer').classList.toggle('hidden', !device.trusted)
 
   renderLink(device)
   renderChat(device)
@@ -182,8 +188,8 @@ function renderLink(device) {
     : live.length ? `已连接（${live.length} 条）`
       : device.connection === 'failed' ? '连接失败' : '未连接'
   $('linkState').style.color = live.length ? 'var(--ok)' : device.connection === 'failed' ? 'var(--bad)' : ''
-  $('connect').disabled = connecting
-  $('connect').textContent = connecting ? '连接中…' : '连接'
+  $('connect').disabled = connecting || !device.trusted
+  $('connect').textContent = connecting ? '连接中…' : device.trusted ? '连接' : '先信任设备'
   $('disconnect').disabled = mine.length === 0
 
   const detail = $('linkDetail')
@@ -222,7 +228,7 @@ function renderChat(device) {
   const channels = snapshot.channels.filter((channel) => channel.deviceId === device.id && channel.protocol === '/example/message/1' && channel.state !== 'closed' && channel.state !== 'aborted')
   const open = channels[0]
   $('channelState').textContent = open ? `通道 ${short(open.id)} · ${open.state === 'open' ? '已打开' : '打开中'}` : '通道未打开'
-  $('openChat').classList.toggle('hidden', Boolean(open))
+  $('openChat').classList.toggle('hidden', Boolean(open) || !device.trusted)
   $('send').disabled = !open
 
   const entries = snapshot.events.filter(({ event }) => event.type === 'message' && event.deviceId === device.id)
@@ -251,6 +257,7 @@ function renderChat(device) {
 }
 
 function renderFiles(device) {
+  $('fileInput').disabled = !device.trusted
   const files = snapshot.files.filter((file) => file.deviceId === device.id)
   const signature = JSON.stringify(files)
   if (signature === lastFileSignature) return
@@ -327,6 +334,30 @@ async function refresh() {
 // ---------- 动作 ----------
 
 $('share').onclick = share
+
+$('trustPeer').onclick = async () => {
+  const device = selected()
+  if (!device) return
+  setStatus('linkError', '')
+  try {
+    await api('/api/peers/trust', { deviceId: device.id })
+  } catch (error) {
+    setStatus('linkError', error.message)
+  }
+  await refresh()
+}
+
+$('revokePeer').onclick = async () => {
+  const device = selected()
+  if (!device) return
+  setStatus('linkError', '')
+  try {
+    await api('/api/peers/revoke', { deviceId: device.id })
+  } catch (error) {
+    setStatus('linkError', error.message)
+  }
+  await refresh()
+}
 
 $('toggleEvents').onclick = () => {
   const box = $('events')
