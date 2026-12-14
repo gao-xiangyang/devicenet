@@ -128,6 +128,13 @@ export class HubClient implements C.DNDiscoveryProvider {
     this.socket = socket
     let settled = false
     const stale = (): boolean => generation !== this.generation || this.socket !== socket
+    this.connectionTimer = setTimeout(() => {
+      if (stale()) return
+      try { socket.close(4008, 'connection timed out') } catch {
+        socket.addEventListener('open', () => { try { socket.close(4008, 'connection timed out') } catch { /* already closed */ } }, { once: true })
+      }
+    }, 10_000)
+    this.connectionTimer.unref()
     const settle = (): void => {
       if (settled) return
       settled = true
@@ -140,6 +147,8 @@ export class HubClient implements C.DNDiscoveryProvider {
     }
 
     socket.addEventListener('open', () => {
+      if (this.connectionTimer) clearTimeout(this.connectionTimer)
+      this.connectionTimer = undefined
       if (stale()) { try { socket.close() } catch { /* stale connection */ }; return }
       void this.register().then(() => {
         if (stale()) return
@@ -270,10 +279,12 @@ export class HubClient implements C.DNDiscoveryProvider {
   private clearTimers(): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
     if (this.registrationTimer) clearTimeout(this.registrationTimer)
+    if (this.connectionTimer) clearTimeout(this.connectionTimer)
     if (this.pongTimer) clearTimeout(this.pongTimer)
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
     this.heartbeatTimer = undefined
     this.registrationTimer = undefined
+    this.connectionTimer = undefined
     this.pongTimer = undefined
     this.reconnectTimer = undefined
   }
