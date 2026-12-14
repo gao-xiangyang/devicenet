@@ -3,10 +3,10 @@ name: SDK CI
 on:
   pull_request:
     branches: [main]
-    paths: ['src/**', 'tests/**', 'scripts/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'CHANGELOG.md', '.github/workflows/ci.yml', '.github/workflows/release.yml']
+    paths: ['src/**', 'examples/**', 'tests/**', 'scripts/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'CHANGELOG.md', '.github/workflows/ci.yml', '.github/workflows/release.yml']
   push:
     branches: [main]
-    paths: ['src/**', 'tests/**', 'scripts/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'CHANGELOG.md', '.github/workflows/ci.yml', '.github/workflows/release.yml']
+    paths: ['src/**', 'examples/**', 'tests/**', 'scripts/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'CHANGELOG.md', '.github/workflows/ci.yml', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -14,8 +14,6 @@ permissions:
 
 jobs:
   package:
-    # The existing runner is persistent and on a private network.
-    # Do not execute fork PRs on it. External contributions need an isolated runner.
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == github.repository_owner)
     runs-on: self-ubuntu-x64
     timeout-minutes: 25
@@ -31,7 +29,7 @@ jobs:
         run: npm ci
       - name: Check SDK types
         run: npm run typecheck
-      - name: Run integration tests
+      - name: Test SDK and examples
         run: npm test
       - name: Build and pack SDK
         run: npm run pack

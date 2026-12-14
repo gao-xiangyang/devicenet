@@ -1,6 +1,3 @@
-/**
- * 工作台的 HTTP 接口。页面定时拉 /api/state 拿完整快照，所有动作都是 POST。
- */
 import { createReadStream, readFileSync } from 'node:fs'
 import { mkdir, open, rm } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
@@ -9,14 +6,16 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import type * as C from '../../src/index.js'
 import { encodeDeviceQr } from '../../src/utilities/qr.js'
-import { encodeFileHeader, type FileTransferResult } from './protocols/file.js'
+import { encodeFileHeader, MAX_FILE_BYTES, type FileTransferResult } from './protocols/file.js'
 import { encodeMessage, newMessageId, toMessageId } from './protocols/message.js'
 import { FILE_PROTOCOL, MESSAGE_PROTOCOL, type ExplorerEvent, type ExplorerRuntime } from './runtime.js'
 
-const JSON_LIMIT = 8 * 1024 * 1024
-const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public')
-/** 导出的连接信息多久之后过期 */
+const JSON_LIMIT = 1024 * 1024
+const MAX_CHAT_MESSAGE_BYTES = 64 * 1024
+const MAX_FILE_RECORDS = 100
+const RECEIPT_TTL_MS = 10 * 60 * 1000
 const DESCRIPTION_TTL_MS = 24 * 60 * 60 * 1000
+const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public')
 
 export interface ExplorerServerOptions {
   readonly host: string
@@ -24,40 +23,76 @@ export interface ExplorerServerOptions {
   readonly stateDir: string
 }
 
-/** HTTP 层自己持有的状态：文件记录和已发出的消息 */
 interface Session {
   readonly stateDir: string
   readonly files: Map<string, FileTransferResult>
-  /** 本机已发出的消息 id。是否已被对端收到要看 records 里有没有对应回执 */
-  readonly sent: Set<string>
+  readonly sent: Map<string, number>
 }
+
 type Route = (explorer: ExplorerRuntime, body: Record<string, unknown>, session: Session, request: IncomingMessage) => Promise<unknown> | unknown
 
-export function startExplorerServer(explorer: ExplorerRuntime, options: ExplorerServerOptions): Promise<{ port: number; close(): Promise<void> }> {
-  const session: Session = { stateDir: options.stateDir, files: new Map(), sent: new Set() }
-  // 对端发来的文件由协议层落盘，这里登记进可下载列表
-  explorer.onFile((result) => { session.files.set(result.id, result) })
+class HttpError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export function startExplorerServer(
+  explorer: ExplorerRuntime,
+  options: ExplorerServerOptions,
+): Promise<{ port: number; close(): Promise<void> }> {
+  if (!isLoopbackHost(options.host)) {
+    throw new Error('The Explorer control panel must bind to localhost. Use SSH port forwarding for remote access.')
+  }
+
+  const session: Session = { stateDir: options.stateDir, files: new Map(), sent: new Map() }
+  explorer.onFile((result) => {
+    session.files.set(result.id, result)
+    while (session.files.size > MAX_FILE_RECORDS) {
+      const oldest = session.files.keys().next().value as string | undefined
+      if (!oldest) break
+      session.files.delete(oldest)
+    }
+  })
+
   const server = createServer((request, response) => {
     void handle(explorer, request, response, session).catch((error) => {
-      if (!response.headersSent) sendJson(response, { error: messageOf(error) }, 400)
+      const status = error instanceof HttpError ? error.status : 500
+      if (status >= 500) console.error('[explorer] request failed:', error)
+      if (!response.headersSent) sendJson(response, { error: messageOf(error) }, status)
       else response.destroy()
     })
   })
+
   return new Promise((resolve, reject) => {
-    server.once('error', reject)
+    const onError = (error: Error) => reject(error)
+    server.once('error', onError)
     server.listen(options.port, options.host, () => {
-      server.removeListener('error', reject)
+      server.removeListener('error', onError)
       const address = server.address()
+      const port = typeof address === 'object' && address ? address.port : options.port
       resolve({
-        port: typeof address === 'object' && address ? address.port : options.port,
-        close: () => new Promise<void>((done, fail) => server.close((error) => error ? fail(error) : done())),
+        port,
+        close: () => new Promise<void>((done, fail) => {
+          server.close((error) => error ? fail(error) : done())
+          server.closeIdleConnections()
+        }),
       })
     })
   })
 }
 
-async function handle(explorer: ExplorerRuntime, request: IncomingMessage, response: ServerResponse, session: Session): Promise<void> {
-  const url = new URL(request.url ?? '/', 'http://localhost')
+async function handle(
+  explorer: ExplorerRuntime,
+  request: IncomingMessage,
+  response: ServerResponse,
+  session: Session,
+): Promise<void> {
+  assertLocalRequest(request)
+  const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+
   if (request.method === 'GET') {
     if (url.pathname === '/') return sendFile(response, 'index.html', 'text/html; charset=utf-8')
     if (url.pathname === '/app.js') return sendFile(response, 'app.js', 'text/javascript; charset=utf-8')
@@ -65,116 +100,179 @@ async function handle(explorer: ExplorerRuntime, request: IncomingMessage, respo
     if (url.pathname === '/api/state') return sendJson(response, state(explorer, session))
     if (url.pathname === '/api/description') return sendJson(response, description(explorer))
     if (url.pathname.startsWith('/api/files/')) {
-      const item = session.files.get(url.pathname.slice('/api/files/'.length))
-      if (!item) return sendJson(response, { error: '文件不存在' }, 404)
-      response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${item.name.replace(/"/g, '')}"` })
-      createReadStream(item.path).on('error', () => response.destroy()).pipe(response)
+      const id = decodeURIComponent(url.pathname.slice('/api/files/'.length))
+      const item = session.files.get(id)
+      if (!item) throw new HttpError(404, 'File not found')
+      const stream = createReadStream(item.path)
+      response.writeHead(200, {
+        ...securityHeaders(),
+        'content-type': 'application/octet-stream',
+        'content-length': String(item.bytes),
+        'content-disposition': contentDisposition(item.name),
+      })
+      stream.on('error', () => response.destroy())
+      stream.pipe(response)
       return
     }
-    return sendJson(response, { error: 'not found' }, 404)
+    throw new HttpError(404, 'Not found')
   }
-  if (request.method !== 'POST') return sendJson(response, { error: 'not found' }, 404)
+
+  if (request.method !== 'POST') throw new HttpError(404, 'Not found')
   const route: Route | undefined = ROUTES[url.pathname.slice(1)]
-  if (!route) return sendJson(response, { error: 'not found' }, 404)
-  sendJson(response, await route(explorer, request.url === '/api/files/send' ? {} : await readJson(request), session, request))
+  if (!route) throw new HttpError(404, 'Not found')
+  const body = url.pathname === '/api/files/send' ? {} : await readJson(request)
+  const result = await route(explorer, body, session, request)
+  sendJson(response, result)
 }
 
 const ROUTES: Record<string, Route> = {
-  /** 导入对端的连接信息，并信任它带的公钥 */
   async 'api/peers/add'(explorer, body) {
-    if (typeof body.text !== 'string') throw new Error('缺少连接信息')
+    if (typeof body.text !== 'string') throw new HttpError(400, 'Missing device description')
     return explorer.addPeer(body.text)
   },
+
   'api/peers/remove'(explorer, body) {
     explorer.removePeer(requireDeviceId(body))
     return { ok: true }
   },
+
   async 'api/peers/trust'(explorer, body) {
     const deviceId = requireDeviceId(body)
     const device = explorer.runtime.getDevice(deviceId)
-    if (!device?.publicKey) throw new Error('设备描述中没有公钥')
+    if (!device?.publicKey) throw new HttpError(404, 'Device identity is unavailable')
     await explorer.runtime.trust(deviceId, device.publicKey)
     return { ok: true }
   },
+
   async 'api/peers/revoke'(explorer, body) {
     await explorer.runtime.revokeTrust(requireDeviceId(body))
     return { ok: true }
   },
-  /** 主动建一条连接，不开业务通道 */
+
   async 'api/connect'(explorer, body) {
-    return publicConnection(await explorer.runtime.connect(requireDeviceId(body), connectOptions(body)))
+    const deviceId = requireDeviceId(body)
+    assertTrusted(explorer, deviceId)
+    return publicConnection(await explorer.runtime.connect(deviceId, connectOptions(body)))
   },
+
   async 'api/disconnect'(explorer, body) {
     await explorer.runtime.disconnect(requireDeviceId(body))
     return { ok: true }
   },
-  /** 把对端给的 WebRTC 信令交给本机传输 */
+
   async 'api/signaling/import'(explorer, body) {
-    if (typeof body.text !== 'string' || body.text.trim().length === 0) throw new Error('缺少信令内容')
+    if (typeof body.text !== 'string' || body.text.trim().length === 0) throw new HttpError(400, 'Missing signaling message')
+    if (Buffer.byteLength(body.text, 'utf8') > 64 * 1024) throw new HttpError(413, 'Signaling message is too large')
     await explorer.importSignaling(body.text)
     return { ok: true }
   },
-  /** 打开一条消息通道。没指定就自动选路 */
+
   async 'api/chat/open'(explorer, body) {
-    const channel = await explorer.openChat(requireDeviceId(body), channelOptions(body))
+    const deviceId = requireDeviceId(body)
+    assertTrusted(explorer, deviceId)
+    const channel = await explorer.openChat(deviceId, channelOptions(body))
     return publicChannel(channel)
   },
+
   async 'api/chat/send'(explorer, body, session) {
     const channel = requireChannel(explorer, body)
-    if (typeof body.text !== 'string' || body.text.length === 0) throw new Error('消息不能为空')
+    if (typeof body.text !== 'string' || body.text.trim().length === 0) throw new HttpError(400, 'Message cannot be empty')
+    if (Buffer.byteLength(body.text, 'utf8') > MAX_CHAT_MESSAGE_BYTES) throw new HttpError(413, 'Message is too large')
     const id = newMessageId()
     const messageId = toMessageId(id)
     await channel.write(encodeMessage(id, body.text))
-    session.sent.add(messageId)
-    explorer.record({ type: 'message', id: messageId, channelId: channel.id, deviceId: channel.deviceId, direction: 'sent', at: Date.now(), text: body.text })
+    session.sent.set(messageId, Date.now())
+    explorer.record({
+      type: 'message',
+      id: messageId,
+      channelId: channel.id,
+      deviceId: channel.deviceId,
+      direction: 'sent',
+      at: Date.now(),
+      text: body.text,
+    })
     return { id: messageId }
   },
+
   async 'api/chat/close'(explorer, body) {
     await requireChannel(explorer, body).close()
     return { ok: true }
   },
-  /** 发送文件。请求体是文件内容，目标设备和文件名放在请求头里 */
+
   async 'api/files/send'(explorer, _body, session, request) {
-    const deviceId = String(request.headers['x-device-id'] ?? '')
-    if (!/^[0-9a-f]{64}$/.test(deviceId)) throw new Error('缺少目标设备')
-    const name = String(request.headers['x-file-name'] ?? 'file.bin')
-    const channel = await explorer.runtime.openChannel(deviceId, FILE_PROTOCOL, {})
+    const deviceId = requireHeaderDeviceId(request)
+    assertTrusted(explorer, deviceId)
+
+    const name = decodeFileName(request.headers['x-file-name'])
+    const declaredSize = parseFileSize(request.headers['x-file-size'])
+    const contentLength = parseFileSize(request.headers['content-length'])
+    if (declaredSize !== undefined && contentLength !== undefined && declaredSize !== contentLength) {
+      throw new HttpError(400, 'File size headers do not match')
+    }
+    const size = declaredSize ?? contentLength
+    if (size !== undefined && size > MAX_FILE_BYTES) throw new HttpError(413, 'File exceeds the example transfer limit')
+
+    const channel = await explorer.runtime.openChannel(deviceId, FILE_PROTOCOL, fileChannelOptions(request))
     const id = randomUUID()
     const sentDir = path.join(session.stateDir, 'sent')
-    await mkdir(sentDir, { recursive: true })
-    const destination = path.join(sentDir, `${id}-${path.basename(name).replace(/[^a-zA-Z0-9._-]/g, '_')}`)
-    const file = await open(destination, 'wx')
+    let file: Awaited<ReturnType<typeof open>> | undefined
+    let destination = ''
     const hash = createHash('sha256')
     let bytes = 0
     let complete = false
+
     try {
-      await channel.write(encodeFileHeader(name, Number(request.headers['content-length']) || undefined))
+      await mkdir(sentDir, { recursive: true })
+      destination = path.join(sentDir, `${id}-${safeFileName(name)}`)
+      file = await open(destination, 'wx')
+      await channel.write(encodeFileHeader(name, size))
+
       for await (const chunk of request) {
+        if (request.aborted) throw new HttpError(400, 'Upload was cancelled')
         const data = Uint8Array.from(Buffer.from(chunk))
-        hash.update(data)
         bytes += data.byteLength
-        await file.write(data)
+        if (bytes > MAX_FILE_BYTES || (size !== undefined && bytes > size)) throw new HttpError(413, 'File exceeds the declared size')
+        hash.update(data)
+        await file.writeFile(data)
         await channel.write(data)
       }
+
+      if (size !== undefined && bytes !== size) throw new HttpError(400, 'Uploaded file size does not match')
       await channel.closeWrite()
       complete = true
+    } catch (error) {
+      channel.abort(error instanceof Error ? error : new Error(String(error)))
+      throw error
     } finally {
-      await file.close()
-      await channel.close().catch(() => {})
-      if (!complete) await rm(destination, { force: true }).catch(() => {})
+      await file?.close().catch(() => {})
+      if (!complete && destination) await rm(destination, { force: true }).catch(() => {})
+      if (complete) await channel.close().catch(() => {})
     }
+
     const result: FileTransferResult = {
-      type: 'file', id, name, bytes, sha256: hash.digest('hex'), direction: 'sent',
-      deviceId, channelId: channel.id, ...(channel.connectionId === undefined ? {} : { connectionId: channel.connectionId }),
-      path: destination, at: Date.now(),
+      type: 'file',
+      id,
+      name,
+      bytes,
+      sha256: hash.digest('hex'),
+      direction: 'sent',
+      deviceId,
+      channelId: channel.id,
+      ...(channel.connectionId === undefined ? {} : { connectionId: channel.connectionId }),
+      path: destination,
+      at: Date.now(),
     }
     session.files.set(id, result)
+    while (session.files.size > MAX_FILE_RECORDS) {
+      const oldest = session.files.keys().next().value as string | undefined
+      if (!oldest) break
+      session.files.delete(oldest)
+    }
     explorer.record(result)
     return publicFile(result)
   },
 }
 
-/** 本机的连接信息。JSON 形式给页面复制，encoded 是同一份内容的紧凑编码 */
 function description(explorer: ExplorerRuntime): unknown {
   const identity = explorer.runtime.localIdentity
   const endpoints = explorer.runtime.getLocalEndpoints()
@@ -187,13 +285,15 @@ function description(explorer: ExplorerRuntime): unknown {
     endpoints,
     expiresAt,
     encoded: encodeDeviceQr(identity, endpoints, expiresAt),
-    /** 带上本机名字的紧凑编码不改变格式，名字只在 JSON 形式里 */
     json: JSON.stringify({ id: identity.id, name: explorer.name, publicKey, endpoints, expiresAt }, null, 2),
   }
 }
 
 function state(explorer: ExplorerRuntime, session: Session): unknown {
   const runtime = explorer.runtime
+  const now = Date.now()
+  for (const [id, at] of session.sent) if (now - at > RECEIPT_TTL_MS) session.sent.delete(id)
+
   const devices = runtime.listDevices().map((device) => {
     const info = runtime.getDeviceState(device.id)
     return {
@@ -202,16 +302,14 @@ function state(explorer: ExplorerRuntime, session: Session): unknown {
       publicKey: device.publicKey === undefined ? null : Buffer.from(device.publicKey).toString('base64url'),
       endpoints: device.endpoints,
       sources: device.sources,
-      /** 本机是否保存了对它的信任记录 */
       trusted: device.publicKey !== undefined && explorer.isLocallyTrusted(device.id, device.publicKey),
-      /** Core 对"是否允许它连进来"的评估结果 */
       trust: info.trust,
       connection: info.connection,
       lastError: info.lastError ?? null,
     }
   })
-  // 回执是示例协议自己产生的事件，不在 Core 的网络事件里，所以从事件记录里找
   const acknowledged = new Set(explorer.records.flatMap(({ event }) => event.type === 'receipt' ? [event.messageId] : []))
+
   return {
     me: {
       id: runtime.localIdentity.id,
@@ -224,39 +322,57 @@ function state(explorer: ExplorerRuntime, session: Session): unknown {
     connections: runtime.getConnections().map(publicConnection),
     channels: runtime.getChannels().map(publicChannel),
     files: [...session.files.values()].map(publicFile),
-    events: explorer.records.map(({ seq, at, event }) => ({ seq, at, event: publicEvent(event) })),
-    /** 已发出、对端还没确认收到的消息 id */
-    awaitingReceipt: [...session.sent].filter((id) => !acknowledged.has(id)),
-    /** 本机产生的、页面还没取走的 WebRTC 信令 */
-    signaling: explorer.signalingOutbox,
+    events: explorer.records.slice(-200).map(({ seq, at, event }) => ({ seq, at, event: publicEvent(event) })),
+    awaitingReceipt: [...session.sent.keys()].filter((id) => !acknowledged.has(id)),
+    signaling: explorer.signalingOutbox.filter((item) => item.expiresAt > now),
+  }
+}
+
+function assertTrusted(explorer: ExplorerRuntime, deviceId: C.DeviceId): void {
+  const device = explorer.runtime.getDevice(deviceId)
+  if (!device?.publicKey || !explorer.isLocallyTrusted(deviceId, device.publicKey)) {
+    throw new HttpError(403, 'Trust this device before opening a connection or channel')
   }
 }
 
 function publicConnection(connection: C.DNConnectionInfo): unknown { return { ...connection } }
+
 function publicChannel(channel: C.DNChannelInfo | C.DNChannel): unknown {
   return {
-    id: channel.id, deviceId: channel.deviceId, protocol: channel.protocol, group: channel.group,
+    id: channel.id,
+    deviceId: channel.deviceId,
+    protocol: channel.protocol,
+    group: channel.group,
     ...(channel.connectionId === undefined ? {} : { connectionId: channel.connectionId }),
     state: channel.state,
+    ...('direction' in channel ? { direction: channel.direction } : {}),
   }
 }
+
 function publicFile(file: FileTransferResult): unknown {
   const { path: _path, ...rest } = file
   return rest
 }
+
 function publicEvent(event: ExplorerEvent): unknown {
   return event.type === 'file' ? publicFile(event) : event
 }
 
 function requireChannel(explorer: ExplorerRuntime, body: Record<string, unknown>): C.DNChannel {
   const channel = typeof body.channelId === 'string' ? explorer.chatChannels.get(body.channelId) : undefined
-  if (!channel) throw new Error('通道不存在或已关闭')
+  if (!channel) throw new HttpError(404, 'Channel does not exist or is closed')
   return channel
 }
 
 function requireDeviceId(body: Record<string, unknown>): C.DeviceId {
-  if (typeof body.deviceId !== 'string' || !/^[0-9a-f]{64}$/.test(body.deviceId)) throw new Error('缺少有效的设备 ID')
+  if (typeof body.deviceId !== 'string' || !/^[0-9a-f]{64}$/.test(body.deviceId)) throw new HttpError(400, 'Invalid device ID')
   return body.deviceId
+}
+
+function requireHeaderDeviceId(request: IncomingMessage): C.DeviceId {
+  const value = request.headers['x-device-id']
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) throw new HttpError(400, 'Missing target device ID')
+  return value
 }
 
 function channelOptions(body: Record<string, unknown>): C.DNChannelOptions {
@@ -271,8 +387,43 @@ function channelOptions(body: Record<string, unknown>): C.DNChannelOptions {
 }
 
 function connectOptions(body: Record<string, unknown>): C.DNConnectOptions {
-  const options = channelOptions(body) as C.DNConnectOptions
-  return options
+  const options = channelOptions(body)
+  return {
+    ...(options.group === undefined ? {} : { group: options.group }),
+    ...(options.transport === undefined ? {} : { transport: options.transport }),
+  }
+}
+
+function fileChannelOptions(request: IncomingMessage): C.DNChannelOptions {
+  const connection = request.headers['x-connection-policy']
+  const group = request.headers['x-channel-group']
+  const transport = request.headers['x-transport']
+  return {
+    ...(connection === 'shared' || connection === 'dedicated' ? { connection } : {}),
+    ...(typeof group === 'string' && group.length > 0 ? { group } : {}),
+    ...(typeof transport === 'string' && transport.length > 0 ? { transport } : {}),
+  }
+}
+
+function decodeFileName(value: string | string[] | undefined): string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 1024) throw new HttpError(400, 'Missing or invalid file name')
+  let name: string
+  try { name = decodeURIComponent(value) } catch { throw new HttpError(400, 'Invalid file name encoding') }
+  if (name.length === 0 || name.length > 255 || /[\u0000-\u001f]/.test(name)) throw new HttpError(400, 'Invalid file name')
+  return name
+}
+
+function safeFileName(value: string): string {
+  const name = path.basename(value.replace(/\\/g, '/'))
+  return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/g, '').slice(0, 180) || 'file.bin'
+}
+
+function parseFileSize(value: string | string[] | undefined): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) throw new HttpError(400, 'Invalid file size')
+  const size = Number(value)
+  if (!Number.isSafeInteger(size) || size < 0 || size > MAX_FILE_BYTES) throw new HttpError(413, 'File exceeds the example transfer limit')
+  return size
 }
 
 async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
@@ -281,14 +432,37 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   for await (const chunk of request) {
     const value = Buffer.from(chunk)
     size += value.byteLength
-    if (size > JSON_LIMIT) throw new Error('request body is too large')
+    if (size > JSON_LIMIT) throw new HttpError(413, 'Request body is too large')
     chunks.push(value)
   }
   const text = Buffer.concat(chunks).toString('utf8')
   if (text.trim().length === 0) return {}
-  const parsed: unknown = JSON.parse(text)
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('request body must be a JSON object')
+  let parsed: unknown
+  try { parsed = JSON.parse(text) } catch { throw new HttpError(400, 'Request body is not valid JSON') }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new HttpError(400, 'Request body must be a JSON object')
   return parsed as Record<string, unknown>
+}
+
+function assertLocalRequest(request: IncomingMessage): void {
+  const host = request.headers.host ?? ''
+  const hostname = host.startsWith('[') ? host.slice(1, host.indexOf(']')) : host.split(':')[0]!
+  if (!isLoopbackHost(hostname)) throw new HttpError(403, 'Explorer is local-only')
+  const origin = request.headers.origin
+  if (origin) {
+    let originHost: string
+    try { originHost = new URL(origin).hostname } catch { throw new HttpError(403, 'Invalid request origin') }
+    if (!isLoopbackHost(originHost)) throw new HttpError(403, 'Cross-origin requests are not allowed')
+  }
+}
+
+function isLoopbackHost(host: string): boolean {
+  const value = host.toLowerCase().replace(/^\[|\]$/g, '')
+  return value === 'localhost' || value === '127.0.0.1' || value === '::1'
+}
+
+function contentDisposition(name: string): string {
+  const fallback = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`
 }
 
 function messageOf(error: unknown): string {
@@ -296,11 +470,20 @@ function messageOf(error: unknown): string {
 }
 
 function sendFile(response: ServerResponse, name: string, type: string): void {
-  response.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' })
+  response.writeHead(200, { ...securityHeaders(), 'content-type': type })
   response.end(readFileSync(path.join(PUBLIC_DIR, name)))
 }
 
 function sendJson(response: ServerResponse, value: unknown, status = 200): void {
-  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
+  response.writeHead(status, { ...securityHeaders(), 'content-type': 'application/json; charset=utf-8' })
   response.end(JSON.stringify(value))
+}
+
+function securityHeaders(): Record<string, string> {
+  return {
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'",
+  }
 }

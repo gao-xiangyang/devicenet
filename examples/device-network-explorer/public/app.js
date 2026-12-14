@@ -1,517 +1,620 @@
-// Device Network 工作台
-//
-// 结构：定时从 /api/state 拿一份完整快照 → render() 按区域更新页面。
-// 原则：轮询不重建用户正在交互的元素（输入框、下拉框、滚动位置）。
-// 列表类区域用"内容签名"比较，没变化就不碰 DOM。
+const $ = (selector) => document.querySelector(selector)
+const $$ = (selector) => [...document.querySelectorAll(selector)]
 
-const $ = (id) => document.getElementById(id)
-
-let snapshot = null
+let snapshot
 let selectedId = ''
-let lastPeerSignature = ''
-let lastLogSignature = ''
-let lastFileSignature = ''
-let lastLinkSignature = ''
-let lastEventSignature = ''
+let activeTab = 'messages'
+let peerFilter = 'all'
+let peerSearch = ''
+let refreshing = false
+let toastTimer
+let uploadRequest
+let shareDescription
+let shareFormat = 'encoded'
+const busy = new Set()
 
-const api = async (url, body) => {
-  const options = body === undefined
-    ? { method: 'GET' }
-    : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
-  const response = await fetch(url, options)
-  const value = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(value.error || `请求失败（HTTP ${response.status}）`)
-  return value
-}
-
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
-const short = (id) => `${String(id).slice(0, 8)}…${String(id).slice(-6)}`
-const clock = (at) => new Date(at).toLocaleTimeString('zh-CN', { hour12: false })
-const selected = () => snapshot?.devices.find((device) => device.id === selectedId) ?? null
-const badge = (label, kind = '') => `<span class="badge ${kind}">${esc(label)}</span>`
-
-function endpointLabel(endpoint) {
-  const address = endpoint.address ?? {}
-  if (endpoint.transport === 'tcp') return `TCP ${address.host}:${address.port}`
-  if (endpoint.transport === 'webrtc') return 'WebRTC'
-  if (endpoint.transport === 'relay') return 'Circuit Relay'
-  return endpoint.transport
-}
-
-function explain(code, fallback) {
-  const table = {
-    CONNECT_TIMEOUT: '连接超时。确认对方的工作台正在运行，并且它连接信息里的地址从本机可以访问。',
-    TRUST_DENIED: '对方没有信任本机。请在对方的页面上添加本机的连接信息（添加即信任）。',
-    TRUST_EXPIRED: '对方对这台设备的信任已过期。',
-    BINDING_REJECTED: '对方拒绝了这次连接。',
-    CONNECTION_LOST: '连接中断。',
-    CONNECTION_FAILED: '连接失败。',
-    IDENTITY_MISMATCH: '设备身份不匹配：对方的设备 ID 和公钥对不上。请重新获取对方的连接信息。',
-    RESOURCE_LIMIT: '触发了数量或大小限制。',
-    NETWORK_STOPPED: '本机网络已停止。',
-  }
-  return table[code] ?? fallback ?? code
-}
-
-function setStatus(id, message) {
-  const element = $(id)
-  if (!element) return
-  element.textContent = message ?? ''
-  element.classList.toggle('error', Boolean(message))
-}
-
-// ---------- 顶部：本机 ----------
-
-function renderSelf() {
-  $('selfName').textContent = snapshot.me.name
-  $('selfId').textContent = snapshot.me.id
-  const hub = snapshot.me.hub
-  $('footDiscovery').textContent = hub
-    ? `Hub ${hub.state} · ${hub.deviceCount} online`
-    : `Discovery ${snapshot.me.discovery.mdns ? 'mDNS + manual' : 'manual'}`
-  const box = $('selfEndpoints')
-  const signature = JSON.stringify(snapshot.me.endpoints)
-  if (signature === box.dataset.signature) return
-  box.dataset.signature = signature
-  box.innerHTML = ''
-  if (snapshot.me.endpoints.length === 0) {
-    box.append(document.createTextNode('没有已发布的连接方式'))
-    return
-  }
-  for (const endpoint of snapshot.me.endpoints) {
-    const chip = document.createElement('span')
-    chip.className = 'endpoint'
-    chip.append(document.createElement('b'))
-    chip.firstChild.textContent = endpoint.transport.toUpperCase()
-    chip.append(document.createTextNode(endpointLabel(endpoint)))
-    box.append(chip)
-  }
-}
-
-async function share() {
-  $('shareResult').classList.add('hidden')
-  let content
+const api = async (url, body, timeoutMs = 30_000) => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    content = (await api('/api/description')).json
-  } catch (error) {
-    $('shareText').value = `读取本机连接信息失败：${error.message}`
-    $('shareResult').classList.remove('hidden')
-    return
+    const response = await fetch(url, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+    const value = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`)
+    return value
+  } finally {
+    clearTimeout(timer)
   }
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char])
+}
+
+function shortId(value, head = 12, tail = 8) {
+  const text = String(value ?? '')
+  return text.length > head + tail + 3 ? `${text.slice(0, head)}…${text.slice(-tail)}` : text
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KiB', 'MiB', 'GiB']
+  let value = bytes / 1024
+  let index = 0
+  while (value >= 1024 && index < units.length - 1) { value /= 1024; index++ }
+  return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[index]}`
+}
+
+function formatTime(value) {
+  if (!value) return '—'
+  return new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
+function showToast(message, error = false) {
+  const node = $('#toast')
+  node.textContent = message
+  node.classList.toggle('error', error)
+  node.classList.add('show')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => node.classList.remove('show'), 3200)
+}
+
+async function copyText(value, success = '已复制') {
+  if (!value) return showToast('没有可复制的内容', true)
   try {
-    await navigator.clipboard.writeText(content)
-    $('share').textContent = '已复制 ✓'
-    setTimeout(() => { $('share').textContent = '复制本机连接信息' }, 1800)
+    await navigator.clipboard.writeText(value)
   } catch {
-    // 剪贴板不可用：在按钮下方原地显示可复制的文本，不打开任何别的面板
-    $('shareText').value = content
-    $('shareResult').classList.remove('hidden')
-    $('shareText').focus()
-    $('shareText').select()
+    const textarea = document.createElement('textarea')
+    textarea.value = value
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.append(textarea)
+    textarea.select()
+    const copied = document.execCommand('copy')
+    textarea.remove()
+    if (!copied) return showToast('复制失败，请手动选择文本', true)
   }
+  showToast(success)
 }
 
-// ---------- 左侧：远程设备 ----------
-
-function renderPeers() {
-  const devices = snapshot.devices
-  const signature = JSON.stringify(devices.map((device) => [device.id, device.name, device.connection, device.trust, device.trusted, device.id === selectedId]))
-  $('peerCount').textContent = devices.length ? `${devices.length} 台` : ''
-  $('peerEmpty').classList.toggle('hidden', devices.length > 0)
-  if (signature === lastPeerSignature) return
-  lastPeerSignature = signature
-  const list = $('peerList')
-  list.innerHTML = ''
-  for (const device of devices) {
-    const card = document.createElement('div')
-    card.className = `peer${device.id === selectedId ? ' selected' : ''}`
-    const status = device.connection === 'connected' ? badge('已连接', 'ok')
-      : device.connection === 'connecting' ? badge('连接中', 'warn')
-        : device.connection === 'failed' ? badge('连接失败', 'bad')
-          : badge('未连接')
-    const trust = device.trusted ? badge('已信任', 'ok') : badge('未信任', 'warn')
-    card.innerHTML = `
-      <div class="peer-top"><span class="peer-name">${esc(device.name || short(device.id))}</span>${status}</div>
-      <div class="peer-sub">${trust} ${device.endpoints.map(endpointLabel).map(esc).join(' · ')}</div>
-      <div class="peer-code">${esc(device.id.slice(0, 16))}…</div>`
-    card.onclick = () => selectDevice(device.id)
-    list.append(card)
-  }
-}
-
-function selectDevice(id) {
-  if (id === selectedId) return
-  selectedId = id
-  lastPeerSignature = ''
-  lastLogSignature = ''
-  lastFileSignature = ''
-  lastLinkSignature = ''
-  $('transport').value = ''
-  setStatus('linkError', '')
+function setBusy(key, value) {
+  if (value) busy.add(key)
+  else busy.delete(key)
   render()
 }
 
-// ---------- 主区 ----------
-
-function renderWork() {
-  const device = selected()
-  $('workEmpty').classList.toggle('hidden', Boolean(device))
-  $('workBody').classList.toggle('hidden', !device)
-  if (!device) return
-  $('peerName').textContent = device.name || short(device.id)
-  $('peerId').textContent = device.id
-
-  const trust = device.trusted ? '本机已信任它' : '本机未信任它'
-  const inbound = device.trust === 'allowed' ? '允许它连入'
-    : device.trust === 'denied' || device.trust === 'revoked' ? '拒绝它连入' : '它尚未连入'
-  const badges = $('peerBadges')
-  const badgeSignature = `${trust}|${inbound}`
-  if (badges.dataset.signature !== badgeSignature) {
-    badges.dataset.signature = badgeSignature
-    badges.innerHTML = `${badge(trust, device.trusted ? 'ok' : 'warn')}${badge(inbound, device.trust === 'allowed' ? 'ok' : device.trust === 'denied' || device.trust === 'revoked' ? 'bad' : '')}`
-  }
-  $('trustPeer').classList.toggle('hidden', device.trusted)
-  $('revokePeer').classList.toggle('hidden', !device.trusted)
-
-  renderLink(device)
-  renderChat(device)
-  renderFiles(device)
-  renderSignaling(device)
+function currentDevice() {
+  return snapshot?.devices?.find((device) => device.id === selectedId)
 }
 
-function renderLink(device) {
-  const mine = snapshot.connections.filter((connection) => connection.deviceId === device.id)
-  const live = mine.filter((connection) => connection.state === 'connected')
-  const connecting = device.connection === 'connecting' || mine.some((connection) => connection.state === 'pending')
-
-  $('linkState').textContent = connecting ? '连接中…'
-    : live.length ? `已连接（${live.length} 条）`
-      : device.connection === 'failed' ? '连接失败' : '未连接'
-  $('linkState').style.color = live.length ? 'var(--ok)' : device.connection === 'failed' ? 'var(--bad)' : ''
-  $('connect').disabled = connecting || !device.trusted
-  $('connect').textContent = connecting ? '连接中…' : device.trusted ? '连接' : '先信任设备'
-  $('disconnect').disabled = mine.length === 0
-
-  const detail = $('linkDetail')
-  const signature = JSON.stringify(mine)
-  if (signature !== lastLinkSignature) {
-    lastLinkSignature = signature
-    detail.innerHTML = ''
-    if (mine.length === 0) {
-      const hint = document.createElement('div')
-      hint.className = 'muted'
-      hint.textContent = '还没有到这台设备的连接。点"连接"会按对方连接信息里的地址发起。'
-      detail.append(hint)
-    }
-    for (const connection of mine) {
-      const row = document.createElement('div')
-      row.className = 'conn'
-      const path = connection.path?.kind === 'relay' ? '经中继' : connection.path?.kind === 'direct' ? '直连' : ''
-      row.innerHTML = `<span><b>${esc(connection.transport.toUpperCase())}</b> · ${connection.direction === 'inbound' ? '对方连入' : '本机连出'}</span>
-        <span class="mono">${esc(connection.state)}</span>
-        <span class="mono">${esc(connection.usage)} · 组 ${esc(connection.group ?? 'default')}${path ? ` · ${path}` : ''}</span>`
-      detail.append(row)
-    }
-  }
-
-  const failure = [...snapshot.events].reverse().find((item) => item.event.type === 'connection-failed' && item.event.deviceId === device.id)
-  const message = failure ? explain(failure.event.error.code, failure.event.error.message)
-    : device.connection === 'failed' && device.lastError ? explain(device.lastError, '') : ''
-  const errorEl = $('linkError')
-  if (message !== errorEl.textContent) {
-    errorEl.textContent = message
-    errorEl.classList.toggle('hidden', !message)
-  }
+function selectedConnections() {
+  return (snapshot?.connections ?? []).filter((item) => item.deviceId === selectedId && item.state !== 'closed')
 }
 
-function renderChat(device) {
-  const channels = snapshot.channels.filter((channel) => channel.deviceId === device.id && channel.protocol === '/example/message/1' && channel.state !== 'closed' && channel.state !== 'aborted')
-  const open = channels[0]
-  $('channelState').textContent = open ? `通道 ${short(open.id)} · ${open.state === 'open' ? '已打开' : '打开中'}` : '通道未打开'
-  $('openChat').classList.toggle('hidden', Boolean(open) || !device.trusted)
-  $('send').disabled = !open
-
-  const entries = snapshot.events.filter(({ event }) => event.type === 'message' && event.deviceId === device.id)
-  const awaiting = new Set(snapshot.awaitingReceipt)
-  const signature = JSON.stringify([entries.map(({ at, event }) => [event.id, event.direction, at]), [...awaiting]])
-  if (signature === lastLogSignature) return
-  lastLogSignature = signature
-  const log = $('log')
-  const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 40
-  log.innerHTML = ''
-  if (entries.length === 0) {
-    const empty = document.createElement('div')
-    empty.className = 'log-empty'
-    empty.textContent = open ? '通道已打开，可以发送消息了。' : '还没有消息。打开通道后就可以发送。'
-    log.append(empty)
-  }
-  for (const { at, event } of entries) {
-    const bubble = document.createElement('div')
-    const pending = event.direction === 'sent' && awaiting.has(event.id)
-    bubble.className = `msg${event.direction === 'sent' ? ' out' : ''}`
-    const meta = event.direction === 'sent' ? `${clock(at)} · ${pending ? '发送中' : '对方已收到'}` : clock(at)
-    bubble.innerHTML = `${esc(event.text)}<span class="meta${pending ? ' pending' : ''}">${meta}</span>`
-    log.append(bubble)
-  }
-  if (stick) log.scrollTop = log.scrollHeight
+function selectedChannels() {
+  return (snapshot?.channels ?? []).filter((item) => item.deviceId === selectedId && item.state !== 'closed')
 }
 
-function renderFiles(device) {
-  $('fileInput').disabled = !device.trusted
-  const files = snapshot.files.filter((file) => file.deviceId === device.id)
-  const signature = JSON.stringify(files)
-  if (signature === lastFileSignature) return
-  lastFileSignature = signature
-  const list = $('fileList')
-  list.innerHTML = ''
-  if (files.length === 0) {
-    const empty = document.createElement('div')
-    empty.className = 'muted'
-    empty.textContent = '还没有文件传输记录。'
-    list.append(empty)
-    return
-  }
-  for (const file of [...files].reverse()) {
-    const row = document.createElement('div')
-    row.className = 'file'
-    row.innerHTML = `<span><b>${esc(file.name)}</b> · ${file.bytes} 字节 · SHA-256 ${esc(file.sha256.slice(0, 12))}…</span>
-      <span class="dir">${file.direction === 'sent' ? '本机发送' : '对方发来'} · ${clock(file.at)}</span>
-      <a class="small" href="/api/files/${encodeURIComponent(file.id)}">下载</a>`
-    list.append(row)
-  }
-}
-
-function renderSignaling(device) {
-  // 只在选了 WebRTC 且还没连上时出现
-  const want = $('transport').value === 'webrtc'
-  const connected = snapshot.connections.some((connection) => connection.deviceId === device.id && connection.state === 'connected')
-  const show = want && !connected
-  $('signaling').classList.toggle('hidden', !show)
-  if (!show) return
-  const outgoing = snapshot.signaling.join('\n\n')
-  if ($('signalOut').value !== outgoing) $('signalOut').value = outgoing
-}
-
-// ---------- 网络事件 ----------
-
-function renderEvents() {
-  const rows = snapshot.events.slice(-200).reverse()
-  const signature = `${rows.length}:${rows[0]?.seq ?? 0}`
-  if (signature === lastEventSignature) return
-  lastEventSignature = signature
-  const list = $('eventList')
-  list.innerHTML = ''
-  for (const { seq, at, event } of rows) {
-    const row = document.createElement('div')
-    row.className = 'event'
-    row.innerHTML = `<time>${clock(at)}</time><b>${esc(event.type)}</b><code>${esc(JSON.stringify(event))}</code>`
-    list.append(row)
-  }
+function activeChatChannel() {
+  return selectedChannels().find((item) => item.protocol === '/example/message/1' && item.state === 'open')
 }
 
 function render() {
   if (!snapshot) return
-  renderSelf()
+  renderHeader()
+  renderLocalDevice()
   renderPeers()
-  renderWork()
-  renderEvents()
+  const device = currentDevice()
+  $('#workEmpty').classList.toggle('hidden', !!device)
+  $('#workBody').classList.toggle('hidden', !device)
+  if (!device) return
+  renderDevice(device)
+  renderConnection(device)
+  renderSignaling(device)
+  renderTabs()
+  renderMessages(device)
+  renderFiles(device)
+  renderChannels(device)
+  renderEvents(device)
 }
 
-let refreshing = false
+function renderHeader() {
+  const hub = snapshot.me.hub
+  const hubState = hub?.state ?? '未配置'
+  const hubClass = hubState === 'online' ? 'online' : hubState === 'rejected' ? 'error' : hub ? 'warn' : ''
+  $('#runtimeStatus').className = 'status-pill online'
+  $('#runtimeStatus').innerHTML = '<i></i>运行中'
+  $('#hubStatus').className = `status-pill ${hubClass}`
+  $('#hubStatus').innerHTML = `<i></i>Hub ${escapeHtml(hubState)}`
+  $('#discoveryStatus').className = 'status-pill online'
+  $('#discoveryStatus').innerHTML = `<i></i>${snapshot.me.discovery.mdns ? 'mDNS + Hub' : '设备发现'}`
+}
+
+function renderLocalDevice() {
+  $('#selfName').textContent = snapshot.me.name || '本机设备'
+  $('#selfId').textContent = snapshot.me.id
+  $('#selfEndpoints').innerHTML = (snapshot.me.endpoints ?? []).map((endpoint) => {
+    const label = endpoint.transport === 'tcp'
+      ? `TCP ${endpoint.address?.host ?? ''}:${endpoint.address?.port ?? ''}`
+      : endpoint.transport
+    return `<span class="endpoint-chip">${escapeHtml(label)}</span>`
+  }).join('') || '<span class="subtle">暂未发布连接端点</span>'
+}
+
+function renderPeers() {
+  const query = peerSearch.trim().toLowerCase()
+  let devices = [...snapshot.devices]
+  if (peerFilter === 'connected') devices = devices.filter((device) => device.connection === 'connected')
+  if (peerFilter === 'untrusted') devices = devices.filter((device) => !device.trusted)
+  if (query) devices = devices.filter((device) => `${device.name ?? ''} ${device.id}`.toLowerCase().includes(query))
+  devices.sort((a, b) => Number(b.connection === 'connected') - Number(a.connection === 'connected') || String(a.name ?? a.id).localeCompare(String(b.name ?? b.id)))
+
+  $('#peerCount').textContent = `${snapshot.devices.length} 台设备`
+  $('#peerList').innerHTML = devices.map((device) => {
+    const connected = device.connection === 'connected'
+    const connecting = device.connection === 'connecting'
+    const source = (device.sources ?? []).map((item) => escapeHtml(item)).join(' · ')
+    return `<button class="peer-card ${device.id === selectedId ? 'selected' : ''}" data-device-id="${escapeHtml(device.id)}">
+      <span class="peer-card-top">
+        <span class="peer-avatar-small">${escapeHtml((device.name || 'D').slice(0, 1).toUpperCase())}</span>
+        <span class="peer-card-name">${escapeHtml(device.name || '未命名设备')}</span>
+        <span class="peer-card-status ${connected ? 'connected' : connecting ? 'connecting' : ''}"></span>
+      </span>
+      <span class="peer-card-meta">
+        <span>${escapeHtml(shortId(device.id, 9, 5))}</span>
+        <span class="mini-tag ${device.trusted ? 'trusted' : 'pending'}">${device.trusted ? '已信任' : '待信任'}</span>
+        ${source ? `<span>${source}</span>` : ''}
+      </span>
+    </button>`
+  }).join('')
+
+  $('#peerEmpty').classList.toggle('hidden', devices.length > 0)
+  if (snapshot.devices.length === 0) {
+    $('#peerEmpty').querySelector('strong').textContent = '还没有发现设备'
+    $('#peerEmpty').querySelector('p').textContent = '启动另一台 DeviceNet Explorer，或导入对方分享的设备信息。'
+  } else if (devices.length === 0) {
+    $('#peerEmpty').querySelector('strong').textContent = '没有匹配的设备'
+    $('#peerEmpty').querySelector('p').textContent = '尝试修改搜索内容或筛选条件。'
+  }
+}
+
+function renderDevice(device) {
+  $('#peerAvatar').textContent = (device.name || 'D').slice(0, 1).toUpperCase()
+  $('#peerName').textContent = device.name || '未命名设备'
+  $('#peerId').textContent = device.id
+  $('#peerBadges').innerHTML = [
+    device.trusted ? '<span class="badge ok">已信任</span>' : '<span class="badge warn">待信任</span>',
+    device.connection === 'connected' ? '<span class="badge ok">已连接</span>' : '',
+    device.connection === 'connecting' ? '<span class="badge warn">连接中</span>' : '',
+    device.trust === 'denied' || device.trust === 'revoked' ? '<span class="badge bad">信任拒绝</span>' : '',
+  ].join('')
+  $('#peerSources').innerHTML = (device.sources ?? []).map((source) => `<span class="mini-tag">${escapeHtml(source)}</span>`).join('')
+  $('#trustPeer').classList.toggle('hidden', !!device.trusted)
+  $('#revokePeer').classList.toggle('hidden', !device.trusted)
+  $('#trustNotice').classList.toggle('hidden', !!device.trusted)
+  if (device.lastError) {
+    $('#linkError').textContent = `最近连接错误：${device.lastError}`
+    $('#linkError').classList.remove('hidden')
+  } else {
+    $('#linkError').classList.add('hidden')
+  }
+}
+
+function renderConnection(device) {
+  const connections = selectedConnections()
+  const connected = connections.some((item) => item.state === 'connected')
+  const pending = connections.some((item) => item.state === 'pending')
+  $('#linkState').textContent = connected ? '已建立连接' : pending ? '连接建立中' : '未连接'
+  $('#linkState').className = `state-label ${connected ? 'connected' : ''}`
+  $('#connect').disabled = !device.trusted || pending || busy.has('connect')
+  $('#connect').textContent = busy.has('connect') ? '正在连接…' : connected ? '再次预连接' : '预连接'
+  $('#disconnect').disabled = connections.length === 0 || busy.has('disconnect')
+  $('#connectionList').innerHTML = connections.map((item) => {
+    const path = item.path?.kind === 'relay' ? `中继 · ${item.path.mechanism ?? ''}` : item.path?.kind === 'direct' ? '直连' : '路径未知'
+    return `<div class="connection-row">
+      <div class="connection-row-main">
+        <strong>${escapeHtml(item.transport)} · ${escapeHtml(item.usage)}</strong>
+        <small>Group: ${escapeHtml(item.group ?? 'default')} · ${escapeHtml(path)} · ${escapeHtml(item.direction)}</small>
+        <code>${escapeHtml(shortId(item.id, 18, 8))}</code>
+      </div>
+      <span class="badge ${item.state === 'connected' ? 'ok' : 'warn'}">${escapeHtml(item.state)}</span>
+    </div>`
+  }).join('') || '<div class="subtle" style="font-size:11px;padding:7px 1px">尚无连接。预连接可提前建立共享连接，也可以直接打开业务通道。</div>'
+}
+
+function renderSignaling(device) {
+  const wantWebrtc = $('#transport').value === 'webrtc'
+  const connected = selectedConnections().some((item) => item.state === 'connected')
+  const show = wantWebrtc && !connected
+  $('#signalingPanel').classList.toggle('hidden', !show)
+  if (!show) return
+
+  const hubOnline = snapshot.me.hub?.state === 'online'
+  $('#signalingMode').textContent = hubOnline ? 'Hub 自动转发' : '手动交换'
+  $('#signalingHelp').textContent = hubOnline
+    ? `Hub 已连接。Offer、Answer 和 ICE 协商信息会自动转发给 ${device.name || shortId(device.id)}，无需手工复制。`
+    : '当前没有可用的 Hub 信令连接。发起连接后，将生成签名 Offer；应答方导入 Offer 后会生成 Answer，再复制回发起方。'
+
+  const pending = (snapshot.signaling ?? [])
+    .filter((item) => item.to === device.id && item.expiresAt > Date.now())
+    .sort((a, b) => b.at - a.at)[0]
+  $('#signalOutgoingCard').classList.toggle('hidden', !pending || hubOnline)
+  if (pending && !hubOnline) {
+    $('#signalOutgoingTitle').textContent = pending.type === 'offer' ? '待发送给对端的 Offer' : pending.type === 'answer' ? '待发送给对端的 Answer' : '待发送的取消通知'
+    $('#signalExpiry').textContent = `有效期至 ${formatTime(pending.expiresAt)}`
+    $('#signalOut').value = pending.text
+  } else {
+    $('#signalOut').value = ''
+  }
+  $('#signalForm').classList.toggle('hidden', hubOnline)
+}
+
+function renderTabs() {
+  $$('.tabs button').forEach((button) => button.classList.toggle('active', button.dataset.tab === activeTab))
+  $$('[data-panel]').forEach((panel) => panel.classList.toggle('hidden', panel.dataset.panel !== activeTab))
+}
+
+function renderMessages(device) {
+  const channel = activeChatChannel()
+  $('#channelState').textContent = channel ? `通道已打开 · ${shortId(channel.id, 12, 6)}` : '通道未打开'
+  $('#channelState').className = `state-label ${channel ? 'connected' : ''}`
+  $('#openChat').classList.toggle('hidden', !!channel)
+  $('#closeChat').classList.toggle('hidden', !channel)
+  $('#openChat').disabled = !device.trusted || busy.has('open-chat')
+  $('#send').disabled = !channel || busy.has('send-message')
+  $('#chatInput').disabled = !channel
+  const awaiting = new Set(snapshot.awaitingReceipt ?? [])
+  const messages = (snapshot.events ?? []).map((row) => row.event)
+    .filter((event) => event.type === 'message' && event.deviceId === device.id)
+  $('#log').innerHTML = messages.map((event) => {
+    const outgoing = event.direction === 'sent'
+    const pending = outgoing && awaiting.has(event.id)
+    return `<div class="message ${outgoing ? 'outgoing' : ''}">
+      ${escapeHtml(event.text)}
+      <span class="message-meta ${pending ? 'pending' : ''}">${formatTime(event.at)} · ${outgoing ? (pending ? '等待对端回执' : '对端已收到') : '收到消息'}</span>
+    </div>`
+  }).join('') || '<div class="log-placeholder">打开消息通道后，可以在这里发送和接收消息。</div>'
+  $('#log').scrollTop = $('#log').scrollHeight
+}
+
+function renderFiles(device) {
+  const files = (snapshot.files ?? []).filter((file) => file.deviceId === device.id).sort((a, b) => b.at - a.at)
+  $('#fileList').innerHTML = files.map((file) => `<div class="file-row">
+    <div>
+      <strong>${escapeHtml(file.name)}</strong>
+      <small>${file.direction === 'sent' ? '发送' : '接收'} · ${formatBytes(file.bytes)} · ${formatTime(file.at)}</small>
+      <small>SHA-256: <code>${escapeHtml(shortId(file.sha256, 18, 12))}</code></small>
+    </div>
+    <span class="badge ok">校验完成</span>
+    <a href="/api/files/${encodeURIComponent(file.id)}">下载</a>
+  </div>`).join('') || '<div class="log-placeholder">尚无文件传输记录。</div>'
+}
+
+function renderChannels(device) {
+  const channels = selectedChannels()
+  $('#channelCount').textContent = `${channels.length} 条`
+  const connections = new Map((snapshot.connections ?? []).map((item) => [item.id, item]))
+  $('#channelList').innerHTML = channels.map((channel) => {
+    const connection = connections.get(channel.connectionId)
+    const canClose = channel.protocol === '/example/message/1'
+    return `<div class="table-row">
+      <div>
+        <strong>${escapeHtml(channel.protocol)}</strong>
+        <small>${escapeHtml(channel.direction ?? '—')} · Group: ${escapeHtml(channel.group)} · ${escapeHtml(connection?.transport ?? '—')}</small>
+        <small><code>${escapeHtml(shortId(channel.id, 20, 8))}</code></small>
+      </div>
+      <span class="badge ${channel.state === 'open' ? 'ok' : 'warn'}">${escapeHtml(channel.state)}</span>
+      ${canClose ? `<button class="button secondary small" data-close-channel="${escapeHtml(channel.id)}">关闭</button>` : '<span></span>'}
+    </div>`
+  }).join('') || '<div class="log-placeholder">这台设备当前没有业务通道。</div>'
+}
+
+function renderEvents(device) {
+  const events = (snapshot.events ?? []).filter(({ event }) => {
+    const item = event
+    return item.deviceId === device.id || item.to === device.id || item.connection?.deviceId === device.id || item.channel?.deviceId === device.id
+  }).slice().reverse()
+  $('#eventCount').textContent = `${events.length} 条`
+  $('#eventList').innerHTML = events.map(({ at, event }) => {
+    const detail = event.type === 'message' ? event.text
+      : event.type === 'file' ? `${event.name} · ${formatBytes(event.bytes)}`
+      : event.type === 'signaling-failed' ? event.reason
+      : JSON.stringify(event)
+    return `<div class="event-row">
+      <time>${formatTime(at)}</time>
+      <strong>${escapeHtml(event.type)}</strong>
+      <code>${escapeHtml(detail)}</code>
+    </div>`
+  }).join('') || '<div class="log-placeholder">暂无与这台设备相关的网络事件。</div>'
+}
+
 async function refresh() {
-  if (refreshing) return
+  if (refreshing || document.hidden) return
   refreshing = true
   try {
-    snapshot = await api('/api/state')
+    snapshot = await api('/api/state', undefined, 10_000)
+    if (selectedId && !snapshot.devices.some((device) => device.id === selectedId)) selectedId = ''
     render()
   } catch (error) {
-    $('selfId').textContent = `读取失败：${error.message}`
+    if (!snapshot) showToast(`无法读取 Explorer 状态：${error.message}`, true)
   } finally {
     refreshing = false
   }
 }
 
-// ---------- 动作 ----------
-
-$('share').onclick = share
-
-$('trustPeer').onclick = async () => {
-  const device = selected()
-  if (!device) return
-  setStatus('linkError', '')
+async function runAction(key, button, action, timeout = 30_000) {
+  if (busy.has(key)) return
+  setBusy(key, true)
+  if (button) button.disabled = true
   try {
-    await api('/api/peers/trust', { deviceId: device.id })
+    await action()
   } catch (error) {
-    setStatus('linkError', error.message)
-  }
-  await refresh()
-}
-
-$('revokePeer').onclick = async () => {
-  const device = selected()
-  if (!device) return
-  setStatus('linkError', '')
-  try {
-    await api('/api/peers/revoke', { deviceId: device.id })
-  } catch (error) {
-    setStatus('linkError', error.message)
-  }
-  await refresh()
-}
-
-$('toggleEvents').onclick = () => {
-  const box = $('events')
-  box.classList.toggle('hidden')
-  $('toggleEvents').textContent = box.classList.contains('hidden') ? '查看网络事件' : '收起网络事件'
-}
-$('clearEvents').onclick = () => {
-  $('events').classList.add('hidden')
-  $('toggleEvents').textContent = '查看网络事件'
-}
-
-$('addForm').onsubmit = async (event) => {
-  event.preventDefault()
-  const value = $('addInput').value.trim()
-  if (!value) return setStatus('addStatus', '先粘贴对方的连接信息')
-  const button = $('addForm').querySelector('button')
-  button.disabled = true
-  setStatus('addStatus', '')
-  try {
-    const result = await api('/api/peers/add', { text: value })
-    $('addInput').value = ''
-    setStatus('addStatus', result.created ? '已添加并信任' : '已更新这台设备的信息')
-    selectedId = result.id
-    lastPeerSignature = ''
-    await refresh()
-  } catch (error) {
-    setStatus('addStatus', error.message)
+    showToast(error.message || String(error), true)
   } finally {
-    button.disabled = false
+    setBusy(key, false)
+    if (button) button.disabled = false
+    await refresh()
   }
 }
 
-$('connect').onclick = async () => {
-  const device = selected()
-  if (!device) return
-  setStatus('linkError', '')
+function openDialog(id) {
+  const dialog = document.getElementById(id)
+  if (dialog && !dialog.open) dialog.showModal()
+}
+
+function closeDialog(id) {
+  const dialog = document.getElementById(id)
+  if (dialog?.open) dialog.close()
+}
+
+function selectDevice(id) {
+  selectedId = id
+  activeTab = 'messages'
+  render()
+}
+
+async function showShareDialog() {
   try {
-    await api('/api/connect', { deviceId: device.id, transport: $('transport').value || undefined })
+    shareDescription = await api('/api/description')
+    shareFormat = 'encoded'
+    updateShareText()
+    openDialog('shareDialog')
   } catch (error) {
-    setStatus('linkError', error.message)
+    showToast(error.message, true)
   }
-  await refresh()
 }
 
-$('disconnect').onclick = async () => {
-  const device = selected()
-  if (!device) return
-  try {
-    await api('/api/disconnect', { deviceId: device.id })
-  } catch (error) {
-    setStatus('linkError', error.message)
-  }
-  await refresh()
+function updateShareText() {
+  $('#shareText').value = shareFormat === 'encoded' ? shareDescription?.encoded ?? '' : shareDescription?.json ?? ''
+  $$('[data-share-format]').forEach((button) => button.classList.toggle('active', button.dataset.shareFormat === shareFormat))
 }
 
-$('removePeer').onclick = async () => {
-  const device = selected()
+async function sendFile(file) {
+  const device = currentDevice()
+  if (!device || !file) return
+  if (file.size > 256 * 1024 * 1024) return showToast('文件超过示例程序 256 MiB 的限制', true)
+  if (!device.trusted) return showToast('请先信任目标设备', true)
+  if (uploadRequest) return showToast('已有文件正在传输', true)
+
+  const xhr = new XMLHttpRequest()
+  uploadRequest = xhr
+  $('#fileProgress').classList.remove('hidden')
+  $('#fileProgressName').textContent = file.name
+  $('#fileProgressText').textContent = '0%'
+  $('#fileProgressBar').value = 0
+  $('#fileStatus').textContent = '正在建立文件通道…'
+
+  xhr.open('POST', '/api/files/send')
+  xhr.setRequestHeader('x-device-id', device.id)
+  xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name))
+  xhr.setRequestHeader('x-file-size', String(file.size))
+  xhr.setRequestHeader('x-transport', $('#transport').value)
+  xhr.setRequestHeader('x-channel-group', $('#channelGroup').value || 'default')
+  xhr.setRequestHeader('x-connection-policy', $('#channelPolicy').value)
+
+  xhr.upload.onprogress = (event) => {
+    if (!event.lengthComputable) return
+    const percent = Math.min(100, Math.round(event.loaded / event.total * 100))
+    $('#fileProgressBar').value = percent
+    $('#fileProgressText').textContent = `${percent}% · ${formatBytes(event.loaded)} / ${formatBytes(event.total)}`
+    $('#fileStatus').textContent = '文件正在通过业务通道发送…'
+  }
+  xhr.onload = () => {
+    uploadRequest = undefined
+    $('#fileProgress').classList.add('hidden')
+    if (xhr.status < 200 || xhr.status >= 300) {
+      let message = `HTTP ${xhr.status}`
+      try { message = JSON.parse(xhr.responseText).error || message } catch { /* non-JSON error */ }
+      $('#fileStatus').textContent = message
+      showToast(message, true)
+    } else {
+      $('#fileStatus').textContent = `发送完成：${file.name}`
+      showToast('文件发送完成')
+      void refresh()
+    }
+  }
+  xhr.onerror = () => {
+    uploadRequest = undefined
+    $('#fileProgress').classList.add('hidden')
+    $('#fileStatus').textContent = '网络请求失败'
+    showToast('文件传输请求失败', true)
+  }
+  xhr.onabort = () => {
+    uploadRequest = undefined
+    $('#fileProgress').classList.add('hidden')
+    $('#fileStatus').textContent = '传输已取消'
+    showToast('文件传输已取消')
+  }
+  xhr.send(file)
+}
+
+$('#peerList').addEventListener('click', (event) => {
+  const card = event.target.closest('[data-device-id]')
+  if (card) selectDevice(card.dataset.deviceId)
+})
+$$('[data-filter]').forEach((button) => button.addEventListener('click', () => {
+  peerFilter = button.dataset.filter
+  $$('[data-filter]').forEach((item) => item.classList.toggle('active', item === button))
+  renderPeers()
+}))
+$('#peerSearch').addEventListener('input', (event) => { peerSearch = event.target.value; renderPeers() })
+$('#refresh').addEventListener('click', () => { void refresh() })
+$('#copyId').addEventListener('click', () => copyText(snapshot?.me.id, '已复制本机设备 ID'))
+$('#share').addEventListener('click', () => { void showShareDialog() })
+$('#shareCopy').addEventListener('click', () => copyText($('#shareText').value, '连接信息已复制'))
+$$('[data-share-format]').forEach((button) => button.addEventListener('click', () => {
+  shareFormat = button.dataset.shareFormat
+  updateShareText()
+}))
+$('#add').addEventListener('click', () => openDialog('addDialog'))
+$('#addEmpty').addEventListener('click', () => openDialog('addDialog'))
+$('#addWelcome').addEventListener('click', () => openDialog('addDialog'))
+$$('[data-close]').forEach((button) => button.addEventListener('click', () => closeDialog(button.dataset.close)))
+
+$('#addForm').addEventListener('submit', (event) => {
+  event.preventDefault()
+  void runAction('add-device', $('#addSubmit'), async () => {
+    const text = $('#addInput').value.trim()
+    if (!text) throw new Error('请粘贴设备连接信息')
+    const result = await api('/api/peers/add', { text })
+    $('#addInput').value = ''
+    closeDialog('addDialog')
+    selectedId = result.id
+    showToast(result.created ? '设备已导入并信任' : '设备信息已更新')
+  })
+})
+
+$('#trustPeer').addEventListener('click', () => {
+  const device = currentDevice()
   if (!device) return
-  if (!window.confirm('移除这台设备？信任记录会保留。')) return
-  try {
+  void runAction('trust', $('#trustPeer'), async () => {
+    await api('/api/peers/trust', { deviceId: device.id })
+    showToast('设备已加入本机信任列表')
+  })
+})
+$('#trustNoticeAction').addEventListener('click', () => $('#trustPeer').click())
+$('#revokePeer').addEventListener('click', () => {
+  const device = currentDevice()
+  if (!device || !confirm('撤销对这台设备的信任？现有连接将被重新验证并可能关闭。')) return
+  void runAction('revoke', $('#revokePeer'), async () => {
+    await api('/api/peers/revoke', { deviceId: device.id })
+    showToast('已撤销设备信任')
+  })
+})
+$('#removePeer').addEventListener('click', () => {
+  const device = currentDevice()
+  if (!device || !confirm('从本机设备列表移除这台设备？已保存的信任记录不会自动删除。')) return
+  void runAction('remove', $('#removePeer'), async () => {
     await api('/api/peers/remove', { deviceId: device.id })
     selectedId = ''
-    lastPeerSignature = ''
-    await refresh()
-  } catch (error) {
-    setStatus('linkError', error.message)
-  }
-}
+    showToast('设备已从列表移除')
+  })
+})
 
-$('transport').onchange = () => render()
-
-$('openChat').onclick = async () => {
-  const device = selected()
+$('#connect').addEventListener('click', () => {
+  const device = currentDevice()
   if (!device) return
-  setStatus('channelState', '')
-  try {
-    await api('/api/chat/open', { deviceId: device.id, transport: $('transport').value || undefined })
-  } catch (error) {
-    setStatus('channelState', error.message)
-  }
-  await refresh()
-}
+  void runAction('connect', $('#connect'), async () => {
+    await api('/api/connect', {
+      deviceId: device.id,
+      transport: $('#transport').value || undefined,
+      group: $('#channelGroup').value || 'default',
+    }, 60_000)
+    showToast('连接已建立')
+  }, 60_000)
+})
+$('#disconnect').addEventListener('click', () => {
+  const device = currentDevice()
+  if (!device) return
+  void runAction('disconnect', $('#disconnect'), async () => {
+    await api('/api/disconnect', { deviceId: device.id })
+    showToast('设备连接已断开')
+  })
+})
+$('#transport').addEventListener('change', () => { if (snapshot) renderSignaling(currentDevice()) })
 
-$('chatForm').onsubmit = async (event) => {
+$('#openChat').addEventListener('click', () => {
+  const device = currentDevice()
+  if (!device) return
+  void runAction('open-chat', $('#openChat'), async () => {
+    await api('/api/chat/open', {
+      deviceId: device.id,
+      transport: $('#transport').value || undefined,
+      connection: $('#channelPolicy').value,
+      group: $('#channelGroup').value || 'default',
+    }, 60_000)
+    showToast('消息通道已打开')
+  }, 60_000)
+})
+$('#closeChat').addEventListener('click', () => {
+  const channel = activeChatChannel()
+  if (!channel) return
+  void runAction('close-chat', $('#closeChat'), async () => {
+    await api('/api/chat/close', { channelId: channel.id })
+    showToast('消息通道已关闭')
+  })
+})
+$('#chatForm').addEventListener('submit', (event) => {
   event.preventDefault()
-  const device = selected()
-  const value = $('chatInput').value.trim()
-  if (!device || !value) return
-  const channel = snapshot.channels.find((item) => item.deviceId === device.id && item.protocol === '/example/message/1' && item.state === 'open')
-  if (!channel) return setStatus('channelState', '通道没有打开')
-  $('send').disabled = true
-  try {
-    await api('/api/chat/send', { channelId: channel.id, text: value })
-    $('chatInput').value = ''
-  } catch (error) {
-    setStatus('channelState', error.message)
-  }
-  await refresh()
-}
-
-$('chatInput').onkeydown = (event) => {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+  const channel = activeChatChannel()
+  const text = $('#chatInput').value
+  if (!channel || !text.trim()) return
+  void runAction('send-message', $('#send'), async () => {
+    await api('/api/chat/send', { channelId: channel.id, text })
+    $('#chatInput').value = ''
+  })
+})
+$('#chatInput').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
-    $('chatForm').requestSubmit()
+    $('#chatForm').requestSubmit()
   }
-}
+})
 
-$('signalCopy').onclick = async () => {
-  const value = $('signalOut').value
-  if (!value) return setStatus('signalStatus', '还没有可复制的信令')
-  try {
-    await navigator.clipboard.writeText(value)
-    setStatus('signalStatus', '已复制')
-  } catch {
-    $('signalOut').focus()
-    $('signalOut').select()
-    setStatus('signalStatus', '已选中，请按 Ctrl+C 复制')
-  }
-}
-
-$('signalForm').onsubmit = async (event) => {
-  event.preventDefault()
-  const value = $('signalIn').value.trim()
-  if (!value) return setStatus('signalStatus', '先粘贴对方给的信令')
-  try {
-    await api('/api/signaling/import', { text: value })
-    $('signalIn').value = ''
-    setStatus('signalStatus', '已导入')
-  } catch (error) {
-    setStatus('signalStatus', error.message)
-  }
-  await refresh()
-}
-
-$('fileInput').onchange = async (event) => {
-  const file = event.target.files[0]
-  const device = selected()
+$('#fileInput').addEventListener('change', (event) => {
+  const file = event.target.files?.[0]
+  if (file) void sendFile(file)
   event.target.value = ''
-  if (!file || !device) return
-  setStatus('fileStatus', `正在发送 ${file.name}…`)
-  try {
-    const response = await fetch('/api/files/send', {
-      method: 'POST',
-      headers: { 'x-device-id': device.id, 'x-file-name': encodeURIComponent(file.name), 'content-length': String(file.size) },
-      body: file,
-    })
-    const value = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(value.error || `发送失败（HTTP ${response.status}）`)
-    setStatus('fileStatus', `已发送 ${file.name} · ${value.bytes} 字节`)
-  } catch (error) {
-    setStatus('fileStatus', error.message)
-  }
-  await refresh()
-}
+})
+$('#cancelFile').addEventListener('click', () => uploadRequest?.abort())
+$('#channelList').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-close-channel]')
+  if (!button) return
+  void runAction('close-channel', button, async () => {
+    await api('/api/chat/close', { channelId: button.dataset.closeChannel })
+  })
+})
 
-setInterval(refresh, 1500)
-refresh()
+$('#signalCopy').addEventListener('click', () => copyText($('#signalOut').value, '信令已复制'))
+$('#signalForm').addEventListener('submit', (event) => {
+  event.preventDefault()
+  void runAction('import-signaling', $('#signalImport'), async () => {
+    const text = $('#signalIn').value.trim()
+    if (!text) throw new Error('请粘贴对端提供的信令')
+    await api('/api/signaling/import', { text })
+    $('#signalIn').value = ''
+    $('#signalStatus').textContent = '信令已导入，正在处理协商…'
+    showToast('信令已导入')
+  }, 30_000)
+})
+
+$$('.tabs button').forEach((button) => button.addEventListener('click', () => {
+  activeTab = button.dataset.tab
+  renderTabs()
+}))
+$$('[data-tab]').forEach((button) => button.addEventListener('click', () => {
+  activeTab = button.dataset.tab
+  renderTabs()
+}))
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh() })
+void refresh()
+setInterval(() => { void refresh() }, 2_000)

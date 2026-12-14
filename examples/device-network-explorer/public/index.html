@@ -3,152 +3,295 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Device Network 工作台</title>
+  <meta name="color-scheme" content="light">
+  <title>DeviceNet Explorer</title>
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-  <header class="self">
-    <div class="self-main">
-      <div class="self-title">
-        <h1>Device Network 工作台</h1>
-        <span id="selfName" class="self-name"></span>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">DN</div>
+      <div class="brand-copy">
+        <strong>DeviceNet Explorer</strong>
+        <span>设备网络调试工作台</span>
       </div>
-      <div class="self-id">
-        <span class="label">本机设备 ID</span>
-        <code id="selfId">读取中…</code>
-      </div>
-      <div id="selfEndpoints" class="self-endpoints"><span class="muted">读取本机连接方式…</span></div>
     </div>
-    <div class="self-actions">
-      <button id="share" class="primary">复制本机连接信息</button>
-      <div class="hint">把这段信息发给另一台机器，对方粘贴后即可连接</div>
-      <div id="shareResult" class="share-result hidden">
-        <div class="share-result-head">浏览器没有允许自动复制，请手动复制下面这段：</div>
-        <textarea id="shareText" readonly rows="6"></textarea>
-      </div>
+    <div class="top-status">
+      <span id="runtimeStatus" class="status-pill"><i></i>启动中</span>
+      <span id="hubStatus" class="status-pill"><i></i>Hub 未配置</span>
+      <span id="discoveryStatus" class="status-pill"><i></i>发现服务</span>
+    </div>
+    <div class="top-actions">
+      <button id="share" class="button secondary">分享本机</button>
+      <button id="add" class="button primary">添加设备</button>
     </div>
   </header>
 
-  <div class="layout">
-    <aside class="peers">
-      <div class="peers-head">
-        <h2>远程设备</h2>
-        <span id="peerCount" class="count"></span>
-      </div>
-      <div id="peerList" class="peer-list"></div>
-      <div id="peerEmpty" class="empty">
-        还没有远程设备。<br>
-        <span class="muted">在另一台机器上打开这个页面，复制它的连接信息，粘贴到下面。</span>
-      </div>
-      <form id="addForm" class="add">
-        <textarea id="addInput" rows="4" placeholder="粘贴对方的连接信息"></textarea>
-        <div class="add-row">
-          <button type="submit" class="primary">添加并信任</button>
-          <span id="addStatus" class="add-status"></span>
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="sidebar-heading">
+        <div>
+          <h2>设备</h2>
+          <span id="peerCount" class="subtle">0 台设备</span>
         </div>
-      </form>
+        <button id="refresh" class="icon-button" title="立即刷新" aria-label="立即刷新">↻</button>
+      </div>
+
+      <label class="search-box">
+        <span>⌕</span>
+        <input id="peerSearch" type="search" placeholder="搜索名称或设备 ID">
+      </label>
+
+      <div class="filter-bar" role="group" aria-label="设备筛选">
+        <button data-filter="all" class="active">全部</button>
+        <button data-filter="connected">已连接</button>
+        <button data-filter="untrusted">待信任</button>
+      </div>
+
+      <div id="peerList" class="peer-list"></div>
+      <div id="peerEmpty" class="empty-card">
+        <div class="empty-icon">⌁</div>
+        <strong>还没有发现设备</strong>
+        <p>启动另一台 DeviceNet Explorer，或导入对方分享的设备信息。</p>
+        <button id="addEmpty" class="button secondary">添加设备</button>
+      </div>
+
+      <div class="local-card">
+        <div class="local-card-heading">
+          <span class="eyebrow">本机设备</span>
+          <span class="live-dot"></span>
+        </div>
+        <strong id="selfName">读取中…</strong>
+        <code id="selfId">—</code>
+        <div id="selfEndpoints" class="endpoint-list"></div>
+        <button id="copyId" class="text-button">复制设备 ID</button>
+      </div>
     </aside>
 
-    <main id="work" class="work">
-      <div id="workEmpty" class="work-empty">
-        <p>在左侧选择一台设备，这里会显示它的连接状态和通信。</p>
+    <main class="main">
+      <div id="workEmpty" class="welcome">
+        <div class="welcome-mark">DN</div>
+        <p class="eyebrow">DEVICE NETWORK LAB</p>
+        <h1>设备之间，直接建立连接。</h1>
+        <p class="welcome-copy">从设备发现和信任开始，再建立连接、打开业务通道，测试消息与文件传输。</p>
+        <div class="welcome-steps">
+          <div><b>01</b><span>发现或添加设备</span></div>
+          <div><b>02</b><span>确认设备信任</span></div>
+          <div><b>03</b><span>连接并打开通道</span></div>
+        </div>
+        <button id="addWelcome" class="button primary">添加第一台设备</button>
       </div>
 
-      <div id="workBody" class="hidden">
-        <div class="peer-head">
+      <div id="workBody" class="device-work hidden">
+        <section class="device-heading">
+          <div class="device-avatar" id="peerAvatar">D</div>
+          <div class="device-title">
+            <div class="device-title-row">
+              <h1 id="peerName">—</h1>
+              <div id="peerBadges" class="badge-row"></div>
+            </div>
+            <code id="peerId">—</code>
+            <div id="peerSources" class="source-row"></div>
+          </div>
+          <div class="device-actions">
+            <button id="trustPeer" class="button primary small">信任设备</button>
+            <button id="revokePeer" class="button danger small hidden">撤销信任</button>
+            <button id="removePeer" class="button quiet small">移除</button>
+          </div>
+        </section>
+
+        <div id="trustNotice" class="trust-notice hidden">
+          <div class="notice-icon">!</div>
           <div>
-            <h2 id="peerName"></h2>
-            <code id="peerId" class="peer-id"></code>
+            <strong>尚未信任这台设备</strong>
+            <p>在建立连接前，请确认设备 ID 和公钥来源可信。信任后，本机才会允许与它建立连接。</p>
           </div>
-          <div id="peerBadges" class="badges"></div>
-          <div class="peer-actions">
-            <button id="trustPeer" class="primary small">信任此设备</button>
-            <button id="revokePeer" class="danger small hidden">撤销信任</button>
-          </div>
+          <button id="trustNoticeAction" class="button primary small">信任设备</button>
         </div>
 
-        <section class="link">
-          <div class="link-head">
-            <h3>数据链路</h3>
-            <span id="linkState" class="link-state"></span>
+        <section class="panel connection-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">CONNECTION</span>
+              <h2>连接</h2>
+            </div>
+            <span id="linkState" class="state-label">未连接</span>
           </div>
-          <div class="link-row">
-            <label>传输方式
+          <div class="connection-controls">
+            <label>
+              <span>传输方式</span>
               <select id="transport">
-                <option value="">自动</option>
+                <option value="">自动选择</option>
                 <option value="tcp">TCP</option>
-                <option value="webrtc">WebRTC（需手工交换信令）</option>
+                <option value="webrtc">WebRTC</option>
                 <option value="relay">Circuit Relay</option>
               </select>
             </label>
-            <button id="connect" class="primary">连接</button>
-            <button id="disconnect" class="danger">断开</button>
-            <button id="removePeer" class="ghost">移除这台设备</button>
-          </div>
-          <div id="linkDetail" class="link-detail"></div>
-          <div id="linkError" class="notice error hidden"></div>
-          <div id="signaling" class="signaling hidden">
-            <div class="signal-title">WebRTC 需要手工交换信令</div>
-            <ol>
-              <li>把下面这段 Offer 发给对方，让对方粘贴到它页面上的同一个位置。</li>
-              <li>对方粘贴后，它的页面会给出一段 Answer，再粘贴回这里。</li>
-            </ol>
-            <div class="signal-block">
-              <span class="label">本机产生的信令（发给对方）</span>
-              <textarea id="signalOut" readonly rows="5"></textarea>
-              <button id="signalCopy" class="ghost small">复制</button>
+            <label>
+              <span>通道策略</span>
+              <select id="channelPolicy">
+                <option value="auto">自动复用</option>
+                <option value="shared">共享连接</option>
+                <option value="dedicated">独占连接</option>
+              </select>
+            </label>
+            <label class="group-field">
+              <span>连接分组</span>
+              <input id="channelGroup" value="default" maxlength="64">
+            </label>
+            <div class="connection-buttons">
+              <button id="connect" class="button primary">预连接</button>
+              <button id="disconnect" class="button secondary" disabled>断开</button>
             </div>
-            <form id="signalForm" class="signal-block">
-              <label class="label" for="signalIn">对方给的信令（粘贴到这里）</label>
-              <textarea id="signalIn" rows="5" placeholder="粘贴对方的 Offer 或 Answer"></textarea>
-              <div class="add-row">
-                <button type="submit" class="primary small">导入</button>
-                <span id="signalStatus" class="add-status"></span>
-              </div>
-            </form>
           </div>
+          <p class="field-hint">预连接只建立经过身份认证的设备连接；消息和文件通道可以按需单独打开。</p>
+          <div id="linkError" class="inline-error hidden"></div>
+          <div id="connectionList" class="connection-list"></div>
         </section>
 
-        <section class="chat">
-          <div class="chat-head">
-            <h3>消息</h3>
-            <span id="channelState" class="muted"></span>
-            <button id="openChat" class="primary small">打开通道</button>
+        <section id="signalingPanel" class="panel signaling-panel hidden">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">WEBRTC NEGOTIATION</span>
+              <h2>信令协商</h2>
+            </div>
+            <span id="signalingMode" class="state-label">—</span>
           </div>
-          <div id="log" class="log"></div>
-          <form id="chatForm" class="composer">
-            <textarea id="chatInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
-            <button id="send" type="submit" class="primary" disabled>发送</button>
+          <p id="signalingHelp" class="field-hint"></p>
+          <div id="signalOutgoingCard" class="signal-outgoing hidden">
+            <div class="signal-outgoing-heading">
+              <strong id="signalOutgoingTitle">待发送信令</strong>
+              <span id="signalExpiry" class="subtle"></span>
+            </div>
+            <textarea id="signalOut" readonly rows="5"></textarea>
+            <button id="signalCopy" class="button secondary small">复制信令</button>
+          </div>
+          <form id="signalForm" class="signal-import">
+            <label for="signalIn">导入对方提供的 Offer 或 Answer</label>
+            <textarea id="signalIn" rows="4" placeholder="粘贴完整的签名信令 JSON"></textarea>
+            <div class="form-actions">
+              <span id="signalStatus" class="subtle"></span>
+              <button id="signalImport" type="submit" class="button secondary small">导入信令</button>
+            </div>
           </form>
         </section>
 
-        <section class="files">
-          <div class="chat-head">
-            <h3>文件</h3>
-            <span class="muted">通过同一个设备通道发送，对方收到后可以下载</span>
+        <nav class="tabs" aria-label="设备工具">
+          <button data-tab="messages" class="active">消息</button>
+          <button data-tab="files">文件</button>
+          <button data-tab="channels">通道</button>
+          <button data-tab="events">事件</button>
+        </nav>
+
+        <section data-panel="messages" class="panel tool-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">MESSAGE CHANNEL</span>
+              <h2>消息</h2>
+            </div>
+            <div class="tool-actions">
+              <span id="channelState" class="state-label">通道未打开</span>
+              <button id="openChat" class="button primary small">打开消息通道</button>
+              <button id="closeChat" class="button secondary small hidden">关闭通道</button>
+            </div>
           </div>
-          <div class="file-row">
-            <label class="pick">选择文件发送<input id="fileInput" type="file"></label>
-            <span id="fileStatus" class="add-status"></span>
+          <div id="log" class="message-log">
+            <div class="log-placeholder">打开消息通道后，可以在这里发送和接收消息。</div>
           </div>
+          <form id="chatForm" class="composer">
+            <textarea id="chatInput" rows="2" maxlength="64000" placeholder="输入消息，Enter 发送，Shift + Enter 换行"></textarea>
+            <button id="send" type="submit" class="button primary" disabled>发送</button>
+          </form>
+          <div class="composer-hint">消息回执用于区分“本机写入成功”和“对端已收到”。</div>
+        </section>
+
+        <section data-panel="files" class="panel tool-panel hidden">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">FILE TRANSFER</span>
+              <h2>文件传输</h2>
+            </div>
+            <span class="state-label">单文件最大 256 MiB</span>
+          </div>
+          <div class="file-drop">
+            <div class="file-drop-icon">↥</div>
+            <div>
+              <strong>选择文件发送给这台设备</strong>
+              <p>文件通过独立业务通道传输，完成后校验 SHA-256。</p>
+            </div>
+            <label class="button secondary file-pick">选择文件<input id="fileInput" type="file"></label>
+          </div>
+          <div id="fileProgress" class="file-progress hidden">
+            <div class="progress-heading">
+              <strong id="fileProgressName">正在发送文件</strong>
+              <span id="fileProgressText">0%</span>
+            </div>
+            <progress id="fileProgressBar" max="100" value="0"></progress>
+            <button id="cancelFile" class="text-button danger-text">取消传输</button>
+          </div>
+          <div id="fileStatus" class="inline-status"></div>
           <div id="fileList" class="file-list"></div>
+        </section>
+
+        <section data-panel="channels" class="panel tool-panel hidden">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">CHANNEL INSPECTOR</span>
+              <h2>业务通道</h2>
+            </div>
+            <span id="channelCount" class="state-label">0 条</span>
+          </div>
+          <div id="channelList" class="table-list"></div>
+        </section>
+
+        <section data-panel="events" class="panel tool-panel hidden">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">NETWORK DIAGNOSTICS</span>
+              <h2>网络事件</h2>
+            </div>
+            <span id="eventCount" class="state-label">最近 200 条</span>
+          </div>
+          <div id="eventList" class="event-list"></div>
         </section>
       </div>
     </main>
   </div>
 
-  <footer class="foot">
-    <span id="footDiscovery"></span>
-    <button id="toggleEvents" class="ghost small">查看网络事件</button>
-  </footer>
-  <section id="events" class="events hidden">
-    <div class="events-head">
-      <span>本机网络事件（最近 200 条）</span>
-      <button id="clearEvents" class="ghost small">收起</button>
-    </div>
-    <div id="eventList" class="event-list"></div>
-  </section>
+  <dialog id="addDialog" class="modal">
+    <form id="addForm" method="dialog">
+      <div class="modal-heading">
+        <div><span class="eyebrow">ADD DEVICE</span><h2>添加设备</h2></div>
+        <button type="button" class="icon-button" data-close="addDialog" aria-label="关闭">×</button>
+      </div>
+      <p class="modal-copy">粘贴对方分享的设备 JSON 或 <code>dsh-device:v1</code> 连接码。点击导入并信任表示你确认信任该设备身份。</p>
+      <textarea id="addInput" rows="8" placeholder="粘贴设备连接信息"></textarea>
+      <div class="form-actions">
+        <span id="addStatus" class="subtle"></span>
+        <button type="button" class="button secondary" data-close="addDialog">取消</button>
+        <button id="addSubmit" type="submit" class="button primary">导入并信任</button>
+      </div>
+    </form>
+  </dialog>
 
-  <script src="/app.js"></script>
+  <dialog id="shareDialog" class="modal">
+    <div class="modal-heading">
+      <div><span class="eyebrow">SHARE THIS DEVICE</span><h2>分享本机连接信息</h2></div>
+      <button type="button" class="icon-button" data-close="shareDialog" aria-label="关闭">×</button>
+    </div>
+    <p class="modal-copy">将连接码或 JSON 发给另一台设备。连接信息包含本机公钥和当前发布的连接端点，不包含私钥。</p>
+    <div class="share-tabs">
+      <button data-share-format="encoded" class="active">紧凑连接码</button>
+      <button data-share-format="json">JSON</button>
+    </div>
+    <textarea id="shareText" readonly rows="8"></textarea>
+    <div class="form-actions">
+      <span id="shareStatus" class="subtle"></span>
+      <button id="shareCopy" class="button primary">复制连接信息</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js" defer></script>
 </body>
 </html>

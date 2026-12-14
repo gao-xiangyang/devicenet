@@ -33,14 +33,15 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:examples": "tsc --noEmit -p tsconfig.examples.json",
     "build:examples": "tsc -p tsconfig.examples.json && node scripts/build-examples.mjs",
-    "example:web": "npm run build:examples && node .examples-dist/examples/device-network-explorer/index.js",
-    "example:hub": "npm run build:examples && node .examples-dist/examples/device-network-hub/index.js",
+    "example:web": "npm run clean:examples && npm run build:examples && node .examples-dist/examples/device-network-explorer/index.js",
+    "example:hub": "npm run clean:examples && npm run build:examples && node .examples-dist/examples/device-network-hub/index.js",
     "build": "npm run clean && tsc -p tsconfig.build.json",
-    "test": "npm run build && node --test tests/webrtc-multiplex.test.mjs",
+    "test": "npm run build && npm run clean:examples && npm run build:examples && node --test tests/webrtc-multiplex.test.mjs tests/hub-integration.test.mjs",
     "prepack": "npm run build",
     "pack": "node scripts/pack.mjs",
     "verify:package": "node scripts/verify-package.mjs",
-    "prepublishOnly": "node -e \"throw new Error('Publish the verified .tgz, not the source directory. See docs/contributing/release.md.')\""
+    "prepublishOnly": "node -e \"throw new Error('Publish the verified .tgz, not the source directory. See docs/contributing/release.md.')\"",
+    "clean:examples": "node scripts/clean-examples.mjs"
   },
   "dependencies": {
     "@libp2p/circuit-relay-v2": "^4.2.19",

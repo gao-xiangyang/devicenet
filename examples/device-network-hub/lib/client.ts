@@ -1,97 +1,103 @@
-/**
- * 鐠佹儳顦純鎴犵捕濞夈劌鍞芥稉顓炵妇閻ㄥ嫬顓归幋椋庮伂閵嗗倸浠涢崶娑楁娴滃绱?
- *   1. 鏉╃偘绗傚▔銊ュ斀娑擃厼绺鹃敍宀€鏁ら張顒佹簚缁変線鎸滅粵鎯ф倳閻ф槒顔?
- *   2. 鏉╃偞甯存穱鈩冧紖閸欐ê瀵查弮鍫曞櫢閺傛壆娅ョ拋? *   3. 閹稿鏁為崘灞艰厬韫囧啰绮伴惃鍕？闂呮柨褰傛穱婵囨た
- *   4. 閺傤厾鍤庨崥搴ㄥ櫢鏉? *
- * 鐎瑰啩绗夐崚銈嗘焽娣団€叉崲閵嗗倽鐨濇潻鐐扮瑐娴滃棙鏁為崘灞艰厬韫囧喛绱濈拫浣告皑閼崇晫婀呴崚鏉块儕濮濄倐鈧柡鈧棁绻栭弰顖涚ゴ鐠囨洘婀囬崝鈥虫珤閻ㄥ嫮瀹崇€规哎鈧? */
 import { randomBytes } from 'node:crypto'
 import type * as C from '../../../src/contracts/index.js'
 import { DNError } from '../../../src/errors.js'
-import { HUB_MAX_REGISTER_BYTES, HUB_PROTOCOL_VERSION, parseHubServerMessage, registerSigningInput, type HubRegisterMessage, type HubServerMessage } from './protocol.js'
+import {
+  HUB_MAX_REGISTER_BYTES,
+  HUB_PROTOCOL_VERSION,
+  parseHubServerMessage,
+  registerSigningInput,
+  type HubRegisterMessage,
+  type HubServerMessage,
+} from './protocol.js'
 
 export interface HubClientOptions {
-  /** 濞夈劌鍞芥稉顓炵妇閻?WebSocket 閸︽澘娼冮敍灞肩伐婵?ws://127.0.0.1:18890 */
   readonly url: string
-  /** 瑜版挸澧犳惔鏃囶嚉閸忣剙绔烽惃鍕啎婢跺洤鎮?*/
   readonly name: string
-  /** 瑜版挸澧犳惔鏃囶嚉閸忣剙绔烽惃鍕伂閻愬箍鈧倹鐦″▎锟犲櫢閺傛壆娅ョ拋鐗堟鐠嬪啰鏁?*/
-  getEndpoints(): readonly C.DNDeviceEndpoint[]
-  /** 閻ф槒顔囬幋鎰娴犮儱寮锋稊瀣倵濮ｅ繑顐奸弨璺哄煂鐠佹儳顦崚妤勩€冮崣妯哄閺冩儼鐨熼悽?*/
-  onDevices(devices: readonly C.DNDeviceAdvertisement[]): void
-  /** 濞夈劌鍞芥稉顓炵妇闁焦娼垫穱鈥叉姢閺冩儼鐨熼悽?*/
   onDeliver(message: string): void
-  /** 鏉╃偞甯撮悩鑸碘偓浣稿綁閸栨牗妞傜拫鍐暏 */
+  onUndelivered?(to: string, negotiationId: string, reason: string): void
   onStateChange?(state: HubClientState): void
-  /** 闁插秷绻涢崜宥嗘付闂€璺ㄧ搼婢舵矮绠?*/
   readonly maxBackoffMs?: number
-  /** 闁插秷绻涙稊瀣閸忓牏鐡戞径姘畽 */
   readonly initialBackoffMs?: number
 }
 
-export type HubClientState = 'stopped' | 'connecting' | 'online' | 'offline'
+export type HubClientState = 'stopped' | 'connecting' | 'online' | 'offline' | 'rejected'
 
 const DEFAULT_MAX_BACKOFF_MS = 30_000
 const DEFAULT_INITIAL_BACKOFF_MS = 1_000
+const MAX_BUFFERED_BYTES = 256 * 1024
 
-export class HubClient implements C.DNTransportProvider {
-  readonly name: string
-  /** 閸滃奔鎹㈡担鏇犳埂鐎圭偘绱舵潏鎾诲厴娑撳秴鎮撻惃鍕閸ㄥ鎮曢妴鍌氱暊娑撳秵澹欐潪鍊熺箾閹恒儻绱濋崣顏呮Ц鐠佲晜鏁為崘灞艰厬韫囧啫鍤悳鏉挎躬鏉╃偞甯存穱鈩冧紖闁?*/
-  readonly type = 'hub' as C.TransportType
-  /** 閺冾澀绗夋径宥囨暏娑旂喍绗夐悪顒€宕伴敍姘暈閸愬奔鑵戣箛鍐х瑝閹佃儻娴囨潻鐐村复閿涘本妗堟潻婊€绗夋惔鏃囶嚉鐞氼偊鈧璐熼幏銊ュ娇閻╊喗鐖?*/
-  readonly capabilities: C.DNTransportCapabilities = { multiplex: false, dedicated: false }
+export class HubClient implements C.DNDiscoveryProvider {
+  readonly name = 'hub'
   private readonly options: HubClientOptions
   private socket: WebSocket | undefined
   private currentState: HubClientState = 'stopped'
-  private context: C.DNTransportContext | undefined
+  private context: C.DNDiscoveryContext | undefined
+  private localIdentity: C.DNDeviceIdentity | undefined
+  private localKey: C.DNIdentityKeyHolder | undefined
+  private endpointDispose: C.Dispose | undefined
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined
+  private registrationTimer: ReturnType<typeof setTimeout> | undefined
+  private pongTimer: ReturnType<typeof setTimeout> | undefined
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined
   private backoffMs: number
   private generation = 0
-  /** 閻ф槒顔囬崥搴㈡暪閸掓壆娈戦崷銊у殠鐠佹儳顦敍灞惧瘻 id 鐠佹壆娼冮敍灞炬煙娓氬灝顕悡褌绗呯痪鍧椻偓姘辩叀 */
   private readonly known = new Map<string, C.DNDeviceAdvertisement>()
 
   constructor(options: HubClientOptions) {
-    if (!/^wss?:\/\/\S+$/.test(options.url)) throw new TypeError('Invalid hub url')
+    if (!/^wss?:\/\/\S+$/.test(options.url)) throw new TypeError('Invalid hub URL')
+    if (typeof options.name !== 'string' || options.name.trim().length === 0 || options.name.length > 128) throw new TypeError('Invalid device name')
     this.options = options
-    this.name = 'hub'
     this.backoffMs = options.initialBackoffMs ?? DEFAULT_INITIAL_BACKOFF_MS
   }
 
-  /** 濞夈劌鍞芥稉顓炵妇娑撳秵澹欐潪鍊熺箾閹恒儻绱濆▽鈩冩箒閸欘垯浜掗幏銊ュ娇閻ㄥ嫮顏悙?*/
-  canDial(): boolean { return false }
-
-  /** 濞夈劌鍞芥稉顓炵妇娑撳秵澹欐潪鍊熺箾閹恒儯鈧竣anDial() 濮樻瓕绻欓弰?false閿涘本顒滅敮鍛婂剰閸愬吀绗呮稉宥勭窗鐞氼偉鐨熼崚?*/
-  async dial(): Promise<C.DNTransportConnection> { throw new DNError('CONNECTION_POLICY_UNSUPPORTED', 'The hub does not carry connections') }
-
   get state(): HubClientState { return this.currentState }
+  get deviceCount(): number { return this.known.size }
 
-  /** 鏉╃偘绗傚▔銊ュ斀娑擃厼绺鹃獮鍓佹鐠佽埇鈧倷绗夌粵澶屾鐠佹澘鐣幋鎰剁窗閺堝秴濮熼崳銊ㄧ箾娑撳秳绗傛稉宥呯安鐠囥儲灏呮担蹇旀拱閺堝搫鎯庨崝顭掔礉娑斿鎮楁导姘冲殰閸斻劑鍣告潻?*/
-  async start(context: C.DNTransportContext): Promise<void> {
-    if (this.context) return
-    this.context = context
-    this.open()
+  /** Called by the WebRTC SignalingExchange adapter with DeviceNet's identity signer. */
+  configure(localIdentity: C.DNDeviceIdentity, localKey: C.DNIdentityKeyHolder): void {
+    if (this.localIdentity && this.localIdentity.id !== localIdentity.id) throw new DNError('IDENTITY_MISMATCH', 'Hub identity cannot change')
+    if (this.localIdentity && !sameBytes(this.localIdentity.publicKey, localIdentity.publicKey)) throw new DNError('IDENTITY_MISMATCH', 'Hub public key cannot change')
+    this.localIdentity ??= { id: localIdentity.id, publicKey: Uint8Array.from(localIdentity.publicKey) }
+    this.localKey ??= localKey
+    this.openIfReady()
   }
 
-  /** 鐠囬攱鐪伴幎濠佺閺夆€蹭繆娴犮倛娴嗙紒娆戞窗閺嶅洩顔曟径鍥モ偓鍌涚梾閻ф槒顔囬幋鎰閹存牞绻涢幒銉ュ嚒閺傤厽妞傛潻鏂挎礀 false */
+  start(context: C.DNDiscoveryContext): void {
+    if (this.context) return
+    if (context.signal.aborted) throw new DNError('CANCELLED', 'Hub discovery startup was cancelled')
+    this.context = context
+    this.endpointDispose = context.onLocalEndpointsChanged(() => this.refresh())
+    context.signal.addEventListener('abort', () => { void this.stop() }, { once: true })
+    this.openIfReady()
+  }
+
   forward(to: string, message: string): boolean {
+    if (!/^[0-9a-f]{64}$/.test(to) || Buffer.byteLength(message, 'utf8') > HUB_MAX_REGISTER_BYTES) return false
+    const envelope = parseSignalingEnvelope(message)
+    if (!envelope || envelope.to !== to || envelope.from !== this.localIdentity?.id || envelope.expiresAt <= Date.now()) return false
     return this.send({ type: 'forward', to, message })
   }
 
-  /** 鏉╃偞甯存穱鈩冧紖閸欐ü绨￠妴鍌氭躬缁炬寧妞傜粩瀣煝闁插秵鏌婇惂鏄忣唶閿涘苯鎯侀崚娆庣瑓濞喡ょ箾娑撳﹥妞傛导姘敨娑撳﹥娓堕弬鎵畱 */
+  /** Re-publish the current signed advertisement on the existing Hub session. */
   refresh(): void {
-    if (this.currentState === 'online') void this.register()
+    if (this.currentState === 'online') void this.register().catch(() => this.socket?.close(1011, 'registration update failed'))
   }
 
   async stop(): Promise<void> {
     this.generation++
     this.setState('stopped')
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
-    this.reconnectTimer = undefined
     this.clearTimers()
-    this.socket?.close(1000, 'client stopped')
+    const socket = this.socket
     this.socket = undefined
-    this.context = undefined
+    if (socket && socket.readyState !== WebSocket.CLOSED) {
+      try { socket.close(1000, 'client stopped') } catch { /* socket is already closing */ }
+    }
+    await this.endpointDispose?.()
+    this.endpointDispose = undefined
     this.clearKnown()
+    this.context = undefined
+    this.localIdentity = undefined
+    this.localKey = undefined
   }
 
   private setState(state: HubClientState): void {
@@ -100,122 +106,223 @@ export class HubClient implements C.DNTransportProvider {
     this.options.onStateChange?.(state)
   }
 
-  private send(message: unknown): boolean {
-    if (this.currentState !== 'online' || !this.socket || this.socket.readyState !== WebSocket.OPEN) return false
-    this.socket.send(JSON.stringify(message))
-    return true
+  private openIfReady(): void {
+    if (!this.context || !this.localIdentity || !this.localKey) return
+    if (this.socket || this.currentState === 'rejected' || this.currentState === 'stopped' && this.generation > 0) return
+    this.open()
   }
 
-  /** 瀵ら缚绻涢妴鍌涘灇閸旂喓娅ョ拋鏉挎倵閹靛秶鐣?online閿涙稑銇戠拹銉﹀灗閼板懏鏌囧鈧柈鍊熻泲 scheduleReconnect */
   private open(): void {
+    if (!this.context || !this.localIdentity || !this.localKey) return
     const generation = this.generation
     this.setState('connecting')
-    const socket = new WebSocket(this.options.url)
-    this.socket = socket
-    const stale = (): boolean => generation !== this.generation || this.socket !== socket
 
-    socket.addEventListener('open', () => {
-      if (stale()) { socket.close(); return }
-      // Close the connection when registration fails. The close handler schedules a retry.
-      void this.register().catch(() => { socket.close() })
-    })
-    socket.addEventListener('message', (event: MessageEvent<string>) => {
-      if (stale()) return
-      const message = parseHubServerMessage(typeof event.data === 'string' ? event.data : '')
-      if (message) this.receive(message)
-    })
-    // A failed WebSocket attempt may emit error without close. Treat both as one disconnect.
+    let socket: WebSocket
+    try {
+      socket = new WebSocket(this.options.url)
+    } catch {
+      this.setState('offline')
+      this.scheduleReconnect()
+      return
+    }
+    this.socket = socket
     let settled = false
+    const stale = (): boolean => generation !== this.generation || this.socket !== socket
     const settle = (): void => {
       if (settled) return
       settled = true
       if (stale()) return
       this.clearTimers()
-      this.clearKnown()
       this.socket = undefined
+      this.clearKnown()
       this.setState('offline')
       this.scheduleReconnect()
     }
+
+    socket.addEventListener('open', () => {
+      if (stale()) { try { socket.close() } catch { /* stale connection */ }; return }
+      void this.register().then(() => {
+        if (stale()) return
+        this.registrationTimer = setTimeout(() => socket.close(4008, 'registration timed out'), 10_000)
+        this.registrationTimer.unref()
+      }).catch(() => {
+        try { socket.close(1011, 'registration failed') } catch { settle() }
+      })
+    })
+    socket.addEventListener('message', (event: MessageEvent<string>) => {
+      if (stale()) return
+      const message = parseHubServerMessage(typeof event.data === 'string' ? event.data : '')
+      if (!message) { socket.close(1002, 'invalid server message'); return }
+      this.receive(message)
+    })
     socket.addEventListener('close', settle)
-    // Do not call close() here. A connection that never opened may throw and emit error again.
-    socket.addEventListener('error', settle)
+    socket.addEventListener('error', () => {
+      settle()
+      if (socket.readyState === WebSocket.OPEN) {
+        try { socket.close(1011, 'websocket error') } catch { /* already closed */ }
+      } else if (socket.readyState === WebSocket.CONNECTING) {
+        socket.addEventListener('open', () => { try { socket.close(1011, 'websocket connection failed') } catch { /* ignored */ } }, { once: true })
+      }
+    })
   }
 
-  private clearTimers(): void {
-    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
-    this.heartbeatTimer = undefined
+  private send(message: unknown): boolean {
+    const socket = this.socket
+    if (this.currentState !== 'online' || !socket || socket.readyState !== WebSocket.OPEN) return false
+    if (socket.bufferedAmount > MAX_BUFFERED_BYTES) return false
+    try {
+      socket.send(JSON.stringify(message))
+      return true
+    } catch {
+      try { socket.close(1011, 'send failed') } catch { /* ignored */ }
+      return false
+    }
   }
 
-  private clearKnown(): void {
-    if (this.known.size === 0) return
-    this.known.clear()
-    this.options.onDevices([])
-  }
-
-  private scheduleReconnect(): void {
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
-    const wait = this.backoffMs
-    this.backoffMs = Math.min(this.backoffMs * 2, this.options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS)
-    this.reconnectTimer = setTimeout(() => { this.reconnectTimer = undefined; if (this.state === 'offline') this.open() }, wait)
-  }
-
-  /** 閻ф槒顔囬張顒佹簚閵嗗倻顒烽崥宥堫洬閻╂牜澧楅張顑锯偓涔甦閵嗕苟once 閸滃矁绻涢幒銉や繆閹?*/
   private async register(): Promise<void> {
     const context = this.context
-    if (!context) throw new DNError('NOT_READY', 'Hub client is not started')
-    const identity = context.localIdentity
-    // 缁涙儳鎮曢崪灞藉絺闁胶鏁ら惃鍕Ц閸氬奔绔存稉顏勵嚠鐠炩槄绱伴崗顒勬寽韫囧懘銆忛弰顖滃殠娑撳﹦娈戠€涙顑佹稉鎻掕埌閹緤绱濋張宥呭缁旑垱瀵滅痪澶哥瑐閸樼喐鏋冩宀€顒?
+    const identity = this.localIdentity
+    const localKey = this.localKey
+    const socket = this.socket
+    if (!context || !identity || !localKey || !socket || socket.readyState !== WebSocket.OPEN) {
+      throw new DNError('NOT_READY', 'Hub client is not ready to register')
+    }
+
+    const publicKey = Buffer.from(identity.publicKey).toString('base64url')
     const advertisement = {
       id: identity.id,
-      publicKey: Buffer.from(identity.publicKey).toString('base64url'),
-      endpoints: this.options.getEndpoints(),
+      publicKey,
+      endpoints: context.getLocalEndpoints(),
       name: this.options.name,
     }
-    const unsigned = { version: HUB_PROTOCOL_VERSION as typeof HUB_PROTOCOL_VERSION, id: identity.id, nonce: Buffer.from(randomBytes(18)).toString('base64url'), advertisement }
-    const signature = await context.localKey.sign(Buffer.from(registerSigningInput(unsigned), 'utf8'))
-    const message: HubRegisterMessage = { type: 'register', ...unsigned, publicKey: Buffer.from(identity.publicKey).toString('base64url'), signature: Buffer.from(signature).toString('base64url') }
+    const unsigned = {
+      version: HUB_PROTOCOL_VERSION as typeof HUB_PROTOCOL_VERSION,
+      id: identity.id,
+      nonce: Buffer.from(randomBytes(18)).toString('base64url'),
+      advertisement,
+    }
+    const signature = await localKey.sign(Buffer.from(registerSigningInput(unsigned), 'utf8'))
+    const message: HubRegisterMessage = {
+      type: 'register',
+      ...unsigned,
+      publicKey,
+      signature: Buffer.from(signature).toString('base64url'),
+    }
     const text = JSON.stringify(message)
     if (Buffer.byteLength(text, 'utf8') > HUB_MAX_REGISTER_BYTES) throw new DNError('RESOURCE_LIMIT', 'Hub registration is too large')
-    this.socket?.send(text)
+    if (socket !== this.socket || socket.readyState !== WebSocket.OPEN) throw new DNError('CONNECTION_LOST', 'Hub disconnected during registration')
+    socket.send(text)
   }
 
   private receive(message: HubServerMessage): void {
     switch (message.type) {
       case 'welcome':
+        if (this.registrationTimer) clearTimeout(this.registrationTimer)
+        this.registrationTimer = undefined
         this.backoffMs = this.options.initialBackoffMs ?? DEFAULT_INITIAL_BACKOFF_MS
         this.setState('online')
-        this.clearTimers()
-        this.heartbeatTimer = setInterval(() => { this.send({ type: 'ping' }) }, Math.max(1_000, message.heartbeatIntervalMs / 2))
+        this.startHeartbeat(message.heartbeatIntervalMs)
         this.replaceKnown(message.devices)
         return
       case 'device':
         this.known.set(message.device.id, message.device)
-        this.options.onDevices([...this.known.values()])
+        this.context?.announce(message.device)
         return
       case 'gone':
         this.known.delete(message.id)
-        this.options.onDevices([...this.known.values()])
+        this.context?.remove(message.id)
         return
       case 'deliver':
-        this.options.onDeliver(message.message)
+        try { this.options.onDeliver(message.message) } catch { /* consumer is isolated */ }
+        return
+      case 'undelivered':
+        this.options.onUndelivered?.(message.to, message.negotiationId, message.reason)
         return
       case 'reject':
-        // 鐞氼偅妲戠涵顔藉珕缂佹繃妞傛稉宥夊櫢鐠囨洩绱伴崥灞肩娑擃亜甯崶鐘辩窗娑撯偓閻╃顫﹂幏鎺嬧偓淇玡neration 閸旂姳绔撮敍宀冾唨鏉╂瑦娼潻鐐村复閻ㄥ嫬鎮楃紒顓濈皑娴犺泛鍙忛柈銊ょ稊鎼?
         this.generation++
         this.clearTimers()
         this.clearKnown()
         this.socket?.close(4003, message.reason)
         this.socket = undefined
-        this.setState('offline')
+        this.setState('rejected')
         return
       case 'pong':
+        if (this.pongTimer) clearTimeout(this.pongTimer)
+        this.pongTimer = undefined
         return
     }
   }
 
-  private replaceKnown(devices: readonly C.DNDeviceAdvertisement[]): void {
-    this.known.clear()
-    for (const device of devices) this.known.set(device.id, device)
-    this.options.onDevices([...this.known.values()])
+  private startHeartbeat(intervalMs: number): void {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
+    this.heartbeatTimer = setInterval(() => {
+      if (!this.send({ type: 'ping' })) {
+        this.socket?.close(1011, 'heartbeat send failed')
+        return
+      }
+      if (this.pongTimer) clearTimeout(this.pongTimer)
+      this.pongTimer = setTimeout(() => this.socket?.close(4000, 'heartbeat timed out'), intervalMs * 2)
+      this.pongTimer.unref()
+    }, intervalMs)
+    this.heartbeatTimer.unref()
   }
+
+  private clearTimers(): void {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
+    if (this.registrationTimer) clearTimeout(this.registrationTimer)
+    if (this.pongTimer) clearTimeout(this.pongTimer)
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.heartbeatTimer = undefined
+    this.registrationTimer = undefined
+    this.pongTimer = undefined
+    this.reconnectTimer = undefined
+  }
+
+  private clearKnown(): void {
+    for (const id of this.known.keys()) this.context?.remove(id)
+    this.known.clear()
+  }
+
+  private scheduleReconnect(): void {
+    if (!this.context || this.currentState === 'rejected' || this.reconnectTimer) return
+    const max = this.options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS
+    const wait = Math.round(this.backoffMs * (0.8 + Math.random() * 0.4))
+    this.backoffMs = Math.min(this.backoffMs * 2, max)
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined
+      if (this.currentState === 'offline') this.open()
+    }, wait)
+    this.reconnectTimer.unref()
+  }
+
+  private replaceKnown(devices: readonly C.DNDeviceAdvertisement[]): void {
+    const next = new Map(devices.map((device) => [device.id, device] as const))
+    for (const id of this.known.keys()) if (!next.has(id)) this.context?.remove(id)
+    this.known.clear()
+    for (const [id, device] of next) {
+      this.known.set(id, device)
+      this.context?.announce(device)
+    }
+  }
+}
+
+function parseSignalingEnvelope(text: string): {
+  readonly from: string
+  readonly to: string
+  readonly expiresAt: number
+} | undefined {
+  let value: unknown
+  try { value = JSON.parse(text) } catch { return undefined }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  if (record.version !== 1 || typeof record.from !== 'string' || typeof record.to !== 'string') return undefined
+  if (typeof record.expiresAt !== 'number' || !Number.isSafeInteger(record.expiresAt)) return undefined
+  if (record.type !== 'offer' && record.type !== 'answer' && record.type !== 'cancel') return undefined
+  if (typeof record.negotiationId !== 'string' || record.negotiationId.length === 0 || record.negotiationId.length > 128) return undefined
+  if (typeof record.signature !== 'string' || typeof record.publicKey !== 'string') return undefined
+  return { from: record.from, to: record.to, expiresAt: record.expiresAt }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index])
 }
