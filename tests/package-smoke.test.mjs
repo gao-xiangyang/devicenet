@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import path from 'node:path'
+import { tmpdir } from 'node:os'
+import { test } from 'node:test'
+
+// This file is executed by verify-package in a fresh, independent consumer
+// directory. A direct run in the repository could resolve the source package
+// itself and would not prove that npm pack produced a usable package.
+const packageName = process.env.DEVICENET_TEST_PACKAGE
+assert(packageName, 'Use npm run verify:package')
+
+test('Core import is independent of concrete networking libraries', async () => {
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (/^(?:libp2p(?:\/|$)|@libp2p\/|@multiformats\/multiaddr(?:\/|$)|werift(?:\/|$)|bonjour-service(?:\/|$))/.test(specifier)) {
+        throw new Error('Unexpected network dependency in Core: ' + specifier)
+      }
+      return nextResolve(specifier, context)
+    },
+  })
+  try {
+    const core = await import(packageName)
+    assert.equal(typeof core.createDeviceNetwork, 'function')
+    assert.equal(typeof core.createMessageChannel, 'function')
+  } finally {
+    hooks.deregister()
+  }
+  await assert.rejects(import(packageName + '/dist/internal/runtime.js'),
+    { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
+})
+
+test('installed SDK performs authenticated TCP communication', { timeout: 60_000 }, async () => {
+  const { createDeviceNetwork, createMessageChannel, textCodec } = await import(packageName)
+  const {
+    FileIdentityStore, FileManualDeviceStore, FileTrustStore,
+    ManualDiscoveryProvider, LocalTrustProvider, TcpTransportProvider,
+    MdnsDiscoveryProvider, RelayTransportProvider, WebRtcTransportProvider,
+  } = await import(packageName + '/builtins')
+  const { ManualSignalingExchange, encodeDeviceQr, decodeDeviceQr } = await import(packageName + '/utilities')
+  for (const exported of [MdnsDiscoveryProvider, RelayTransportProvider, WebRtcTransportProvider, ManualSignalingExchange]) {
+    assert.equal(typeof exported, 'function')
+  }
+
+  const directory = await mkdtemp(path.join(tmpdir(), 'devicenet-tcp-'))
+  const runtimes = []
+  async function createDevice(name) {
+    const dir = path.join(directory, name)
+    await mkdir(dir)
+    const manual = new ManualDiscoveryProvider(new FileManualDeviceStore(path.join(dir, 'devices.json')))
+    const localTrust = new LocalTrustProvider(new FileTrustStore(path.join(dir, 'trust.json')))
+    await localTrust.init()
+    const network = createDeviceNetwork({
+      identityStore: new FileIdentityStore(path.join(dir, 'identity.key')),
+      manualDiscovery: manual, localTrust,
+    })
+    runtimes.push(network)
+    network.registerDiscovery(manual)
+    network.registerTrust(localTrust)
+    network.registerTransport(new TcpTransportProvider({
+      name: 'tcp', type: 'tcp',
+      listen: { host: '127.0.0.1', port: 0 }, advertiseHosts: ['127.0.0.1'],
+      capabilities: { multiplex: true, dedicated: true },
+      maxPending: 16, dialTimeoutMs: 5_000, closeTimeoutMs: 2_000,
+      allowDial: address => address.host === '127.0.0.1',
+    }))
+    await network.start()
+    assert(network.getLocalEndpoints().length > 0, 'No published TCP endpoint')
+    return network
+  }
+  function describe(network) {
+    return decodeDeviceQr(encodeDeviceQr(
+      network.localIdentity, network.getLocalEndpoints(), Date.now() + 60_000,
+    ))
+  }
+
+  try {
+    const a = await createDevice('a')
+    const b = await createDevice('b')
+    assert.notEqual(a.localIdentity.id, b.localIdentity.id)
+    a.addDevice(describe(b))
+    b.addDevice(describe(a))
+    let admitted = 0
+    const protocol = '/test/package/1'
+    b.handle(protocol, async (channel, context) => {
+      assert.equal(context.peer.id, a.localIdentity.id)
+      admitted++
+      const messages = createMessageChannel(channel, textCodec)
+      for (;;) {
+        const result = await messages.receive()
+        if (result.done) break
+        await messages.send('echo:' + result.value)
+      }
+      await messages.closeWrite()
+    })
+
+    // A valid public key is not a grant. The receiving peer has not trusted A.
+    await a.trust(b.localIdentity.id, b.localIdentity.publicKey)
+    await assert.rejects(a.openChannel(b.localIdentity.id, protocol, { transport: 'tcp', timeoutMs: 5_000 }),
+      { code: 'TRUST_DENIED' })
+    assert.equal(admitted, 0)
+    // A mismatching identity/public-key pair must be rejected by LocalTrust.
+    await assert.rejects(b.trust(a.localIdentity.id, b.localIdentity.publicKey), { code: 'IDENTITY_MISMATCH' })
+    await b.trust(a.localIdentity.id, a.localIdentity.publicKey)
+
+    const first = await a.openChannel(b.localIdentity.id, protocol, { connection: 'shared', transport: 'tcp' })
+    const second = await a.openChannel(b.localIdentity.id, protocol, { connection: 'shared', transport: 'tcp' })
+    assert(first.connectionId)
+    assert.equal(first.connectionId, second.connectionId)
+    for (const [channel, payload] of [[first, 'hello'], [second, 'world']]) {
+      try {
+        const messages = createMessageChannel(channel, textCodec)
+        await messages.send(payload)
+        assert.deepEqual(await messages.receive(), { done: false, value: 'echo:' + payload })
+        await messages.closeWrite()
+        assert.equal((await messages.receive()).done, true)
+      } finally {
+        await channel.close()
+      }
+    }
+    assert.equal(admitted, 2)
+    await a.disconnect(b.localIdentity.id)
+  } finally {
+    const results = await Promise.allSettled(runtimes.map(runtime => runtime.stop()))
+    await rm(directory, { recursive: true, force: true })
+    for (const result of results) if (result.status === 'rejected') throw result.reason
+  }
+})
