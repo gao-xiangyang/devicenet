@@ -1,7 +1,7 @@
 name: Prepare SDK Release
 
-# First publication is manual. Run this workflow explicitly on a release tag
-# only after package ownership and the release environment have been configured.
+# Prepare the immutable Draft Release. Run this explicitly on a release tag
+# after package ownership and the release environment have been configured.
 on:
   workflow_dispatch:
 

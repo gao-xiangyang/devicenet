@@ -92,7 +92,7 @@ git push origin v0.1.0-alpha.1
 
 ```bash
 npm publish ./release/devicenet-0.1.0-alpha.1.tgz \
-  --access public --tag next --registry=https://registry.npmjs.org/
+  --ignore-scripts --access public --tag next --registry=https://registry.npmjs.org/
 ```
 
 不得直接在源码目录执行 npm publish（prepublishOnly 会阻止这种操作）。安装依赖可以使用国内镜像，发布和发布结果校验必须使用官方 Registry。
@@ -109,6 +109,7 @@ npm dist-tag ls devicenet --registry=https://registry.npmjs.org/
 - ci.yml：SDK 变更进行类型检查、打包、独立消费者安装和 TCP smoke test。当前使用已有自建 Runner；外部 fork PR 不允许在该持久化内网 Runner 上执行。
 - docs.yml：独立的文档站构建与部署，不作为 npm 发布的前置条件。
 - release.yml：显式选择与 package.json 完全匹配的 Git Tag 执行，检查提交属于 main，构建和验收后创建 GitHub Draft Release，并上传同一个 TGZ 和摘要。不执行 npm publish，不公开 Release。
+- publish.yml：在 `release` Environment 审批后下载 Draft Release 中的同一个 TGZ，校验 SHA-256、版本和 Tag，使用 `NPM_TOKEN` 发布到官方 Registry，核对 npm integrity 和 dist-tag，最后公开对应的 GitHub Release。
 
 启用 release.yml 前，需要配置独立的可信 self-hosted Runner（标签 devicenet-release、Node 工具链、GitHub CLI gh）及 release Environment 的审批和 Tag/分支保护。不要把发布凭据放进执行外部 PR 的持久化 Runner。当前文档工作流的外部 PR 风险也应另行收敛。
 
@@ -120,7 +121,19 @@ gh workflow run release.yml --ref v0.1.0-alpha.1
 
 该工作流不依赖 Actions Artifact 存储。Draft Release 直接承载经过测试的 TGZ。第一次也可以完全在可信维护者机器上构建并手工创建 Draft，不必等待独立 Runner。
 
-后续可接入 npm Staged Publishing，使用受限 stage-only 凭据或受支持的云端 Trusted Publishing；维护者通过 2FA 审批后才正式公开。npm Trusted Publishing 当前不支持 self-hosted Runner。先不配置 npm Token 或启用自动公开发布，也不在 YAML 中写镜像地址、代理或凭据。
+publish.yml 需要在 GitHub `release` Environment 中配置 `NPM_TOKEN` Secret。Token 只用于受保护的发布工作流，不能放进仓库文件，也不能用于 CI 或外部 PR。npm 账号应启用 2FA，Token 仅授予当前包的发布权限。
+
+从维护者机器启动 npm 发布工作流：
+
+```bash
+gh workflow run publish.yml \
+  -f tag=v0.1.0-alpha.1 \
+  -f dist_tag=next
+```
+
+工作流会拒绝已经存在的 npm 版本。发布成功后，它会比较 npm Registry 的 `dist.integrity` 与 `release/pack.json`，再把同一个 GitHub Draft Release 改为公开。稳定版使用 `dist_tag=latest`，并在版本号中去掉预发布标识。
+
+Trusted Publishing 可以作为后续凭据方案。启用时使用 GitHub-hosted Runner、`id-token: write`、受保护的 release Environment，并在 npm 侧登记精确的仓库、工作流和环境。当前 `release.yml` 的 self-hosted Runner 继续承担构建与 Draft 准备，`publish.yml` 的 NPM_TOKEN 方案承担首轮发布。
 
 ## 失败恢复
 

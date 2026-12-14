@@ -3,10 +3,10 @@ name: SDK CI
 on:
   pull_request:
     branches: [main]
-    paths: ['src/**', 'examples/**', 'tests/**', 'scripts/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'CHANGELOG.md', '.github/workflows/ci.yml', '.github/workflows/release.yml']
+    paths: ['src/**', 'examples/**', 'tests/**', 'scripts/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'CHANGELOG.md', '.github/workflows/ci.yml', '.github/workflows/release.yml', '.github/workflows/publish.yml']
   push:
     branches: [main]
-    paths: ['src/**', 'examples/**', 'tests/**', 'scripts/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'CHANGELOG.md', '.github/workflows/ci.yml', '.github/workflows/release.yml']
+    paths: ['src/**', 'examples/**', 'tests/**', 'scripts/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'CHANGELOG.md', '.github/workflows/ci.yml', '.github/workflows/release.yml', '.github/workflows/publish.yml']
   workflow_dispatch:
 
 permissions:

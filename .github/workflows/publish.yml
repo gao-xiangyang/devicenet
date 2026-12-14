@@ -1,0 +1,136 @@
+name: Publish SDK to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Git tag of the prepared Draft Release, for example v0.1.0-alpha.1
+        required: true
+        type: string
+      dist_tag:
+        description: npm dist-tag to update
+        required: true
+        default: next
+        type: choice
+        options:
+          - next
+          - latest
+
+permissions:
+  contents: write
+
+concurrency:
+  group: devicenet-publish-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: startsWith(inputs.tag, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    steps:
+      - name: Check out the tagged source
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check tag ancestry and package version
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main --no-tags
+          git merge-base --is-ancestor HEAD origin/main
+          version="$(node -p "require('./package.json').version")"
+          test "${{ inputs.tag }}" = "v$version"
+
+      - name: Download the prepared release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          gh release download "${{ inputs.tag }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern 'devicenet-*.tgz' \
+            --pattern 'SHA256SUMS.txt' \
+            --pattern 'pack.json' \
+            --dir release
+
+      - name: Verify the immutable package asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs'
+          const packageJson = JSON.parse(readFileSync('package.json', 'utf8'))
+          const manifest = JSON.parse(readFileSync('release/pack.json', 'utf8'))
+          if (manifest.name !== packageJson.name) throw new Error('Package name does not match the tag')
+          if (manifest.version !== packageJson.version) throw new Error('Package version does not match the tag')
+          if (!/^v/.test(process.env.RELEASE_TAG ?? '')) throw new Error('Release tag is missing')
+          if (process.env.RELEASE_TAG !== `v${manifest.version}`) throw new Error('Release tag does not match the package')
+          if (!readFileSync(`release/${manifest.filename}`)) throw new Error('Package archive is missing')
+          JS
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+
+      - name: Configure npm authentication
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22.18.0'
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      - name: Install npm dependencies for the publisher
+        run: npm ci
+
+      - name: Confirm npm identity
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm whoami --registry=https://registry.npmjs.org/
+
+      - name: Refuse an existing npm version
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if npm view "$name@$version" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "npm version already exists: $name@$version" >&2
+            exit 1
+          fi
+
+      - name: Publish the verified TGZ
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$(node -p "require('./release/pack.json').filename")"
+          npm publish "release/$archive" \
+            --ignore-scripts \
+            --access public \
+            --tag "${{ inputs.dist_tag }}" \
+            --registry=https://registry.npmjs.org/
+
+      - name: Verify npm integrity and dist-tag
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          expected="$(node -p "require('./release/pack.json').integrity")"
+          actual="$(npm view "$name@$version" dist.integrity --registry=https://registry.npmjs.org/)"
+          test "$actual" = "$expected"
+          npm dist-tag ls "$name" --registry=https://registry.npmjs.org/
+
+      - name: Publish the verified GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "${{ inputs.tag }}" --repo "$GITHUB_REPOSITORY" --draft=false
