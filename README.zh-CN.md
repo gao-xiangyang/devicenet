@@ -13,6 +13,7 @@ DeviceNet 是一个独立的 Node.js / TypeScript 设备通信库。应用可以
 - **开放三类独立扩展点。** 你的账户平台、企业设备目录、授权规则或已有安全网络均可通过对应 Provider 接入，不需要 fork Core。
 - **组网方式按需组合。** 可以无中心平台运行，也可以让现有平台管理设备和授权，在可达时设备之间直接通信。
 - **一套业务接口适配多种网络。** 普通业务使用 handle / openChannel 和 Channel 读写；连接复用、独占、分组与选路由底座管理。
+- **Channel 抽象统一，底层实现开放。** Channel 可以直接绑定独占连接、绑定底层 Stream/DataChannel，也可以通过带 Channel ID 的数据帧复用；业务层不区分这些实现。
 - **业务协议自主定义。** 文本、JSON、文件、事件和其他二进制流均可承载，不强制采用 RPC 或某种消息格式。
 
 | 能力 | 当前内置 | 自定义接入方向 |
@@ -34,7 +35,7 @@ npm ci
 npm run build
 ```
 
-当前为 0.1.0 开发预览，尚未发布 npm 包。独立可运行示例在真实测试后加入。
+当前为 0.1.0-alpha.1 开发预览，npm 打包与独立消费者验证配置已合并，但尚未正式发布 npm 包。独立可运行示例在真实测试后加入。
 
 普通业务的主要入口是 `network.handle(protocol, handler)` 和 `network.openChannel(deviceId, protocol)`。在宿主完成装配、启动与双端授权之后，业务便可以通过 Channel 读写任意字节。完整的接口说明见[快速开始](docs/guide/getting-started.md)和[发送与接收](docs/guide/basics/communication.md)。
 
@@ -45,6 +46,7 @@ npm run build
 | 项目解决的问题和价值 | [认识 DeviceNet](docs/overview/introduction.md) |
 | 组网模式与部署方案 | [组网方案](docs/overview/networking.md) |
 | 架构与设计取舍 | [架构设计](docs/overview/architecture.md) |
+| Channel、Stream 与多路复用 | [通道模型](docs/overview/channel-model.md) |
 | 当前能力、限制及路线图 | [能力与状态](docs/overview/capabilities.md) |
 | SDK 使用 | [使用指南](docs/guide/getting-started.md) |
 | 接入自定义 Provider | [扩展开发](docs/guide/extending/index.md) |

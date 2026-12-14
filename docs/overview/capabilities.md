@@ -26,13 +26,13 @@ LocalTrustProvider 保存明确授权的设备身份和公钥。宿主通过可�
 | --- | --- | --- | --- |
 | TCP | 同机、局域网或有可达公网地址 | 支持 | 可达地址；多机与安全回归 |
 | Circuit Relay v2 | 经指定中继连通设备 | 支持 | 外部 Relay、有效预约；续期与恢复 |
-| WebRTC | 协商跨网络数据路径 | 当前不支持 | 手工或自定义信令、按需 STUN/TURN；真实 NAT 与路径验证 |
+| WebRTC | 协商跨网络数据路径 | 当前不支持 | 当前一个 PeerConnection 仅承载一条业务通道；目标为同一 PeerConnection 上建立多个 DataChannel。手工或自定义信令、按需 STUN/TURN；真实 NAT 与多通道验证仍待完成 |
 
-WebRTC 可配置 ICE 服务，并可能通过直接或 TURN 路径连接；不能以网络技术名称替代实际路径观测。Relay 服务端不由 SDK 提供。
+WebRTC 可配置 ICE 服务，并可能通过直接或 TURN 路径连接；不能以网络技术名称替代实际路径观测。当前实现的 `multiplex:false, dedicated:true` 是 Provider 能力现状，不是 WebRTC 协议限制。后续应复用一个 PeerConnection 的 SCTP 关联，为多个业务 Channel 分别创建 DataChannel；该改造尚未实现和验收。Relay 服务端不由 SDK 提供。
 
 ### Core：共性的通信资源管理
 
-持久设备身份、多来源设备目录、授权聚合、连接选择和复用、共享与独占连接、Group、业务协议注册、原始双向字节 Channel、可选消息封装，以及设备、连接、通道的状态与事件。
+持久设备身份、多来源设备目录、授权聚合、连接选择和复用、共享与独占连接、Group、业务协议注册，以及统一的原始双向字节 Channel。Channel 可以由独占连接、底层 Stream/DataChannel 或应用层帧复用承载；这些是内部绑定方式，不是不同的业务 Channel 类型。可选消息封装，以及设备、连接、通道的状态与事件也由 Core 提供。
 
 Core 的公共入口独立于具体网络库，内置实现由宿主装配。实际安装包的按需依赖与 npm 发布仍需完成。
 
@@ -50,12 +50,12 @@ Core 的公共入口独立于具体网络库，内置实现由宿主装配。实
 
 ## 当前成熟度
 
-0.1.0 为源码开发预览。公开仓库目前提供独立 TypeScript/Node.js Core、内置 Provider、文档及构建配置；尚未完成 npm 发布。完整测试集和真实验证过的 Examples 将分阶段进入公开仓库。网站通过构建不等于网络库已完成生产验收。
+0.1.0-alpha.1 为源码开发预览。公开仓库目前提供独立 TypeScript/Node.js Core、内置 Provider、文档及 npm 打包/验证配置；npm 包尚未正式发布。完整测试集和真实验证过的 Examples 将分阶段进入公开仓库。网站通过构建不等于网络库已完成生产验收。
 
-重点验证范围包括真实多机、公网 NAT、Relay 预约、授权撤销、并发资源竞争、跨环境兼容与外部 Transport 安全边界。详见[测试与验收](../contributing/testing.md)。
+重点验证范围包括真实多机、公网 NAT、Relay 预约、授权撤销、并发资源竞争、跨环境兼容与外部 Transport 安全边界；还需完成 WebRTC 单 PeerConnection 多 DataChannel、不同 Channel Binding 的契约一致性及跨通道隔离验证。详见[测试与验收](../contributing/testing.md)。
 
 ### 后续建设方向
 
-优先完善真实网络测试和 Web Explorer，随后补齐已验收的独立示例与 npm 工程。按实际应用需求扩展平台 Discovery、Trust 和信令，或接入更多成熟传输技术。保留统一业务接口及三类扩展边界，不在 Core 中提前建设上层业务框架。
+优先完善统一 Channel Binding 适配、WebRTC 原生多 DataChannel、真实网络测试和 Web Explorer，随后补齐已验收的独立示例与 npm 工程。按实际应用需求扩展平台 Discovery、Trust 和信令，或接入更多成熟传输技术。保留统一业务接口及三类扩展边界，不在 Core 中提前建设上层业务框架。
 
 [为什么选择 DeviceNet](introduction.md) · [组网方案](networking.md) · [架构设计](architecture.md)

@@ -31,7 +31,7 @@ These requirements should not force you to rewrite every application protocol.
 
 - **Start with built-ins.** Use manual device descriptions or mDNS, explicit local trust, and TCP, WebRTC or Circuit Relay v2 connectivity, subject to their network prerequisites.
 - **Bring your own infrastructure.** Independently register a discovery provider, a trust provider or a transport provider. Built-in and custom implementations use the same contracts.
-- **Keep business logic independent.** Applications operate on device IDs and bidirectional byte channels rather than libp2p streams, WebRTC data channels or socket addresses.
+- **Keep business logic independent.** Applications use one logical Channel contract rather than libp2p streams, WebRTC DataChannels or socket addresses. A Channel may bind directly to a dedicated carrier, to a Stream/DataChannel, or to a framed packet multiplexer.
 - **Choose how connections are used.** Reuse a multiplexed connection for multiple protocols, request a dedicated connection, or isolate connection reuse by group.
 - **Keep control and data separate.** An account or directory service can coordinate discovery and authorization without having to forward every business byte.
 
@@ -94,7 +94,7 @@ npm ci
 npm run build
 ```
 
-DeviceNet is currently a **0.1.0 development preview**. The npm package is not yet published. Runnable examples will be added after real communication tests.
+DeviceNet is currently a **0.1.0-alpha.1 development preview**. The npm package configuration and independent-consumer verification are merged, but the package is not yet published. Runnable examples will be added after real communication tests.
 
 ## Documentation
 
@@ -103,6 +103,7 @@ DeviceNet is currently a **0.1.0 development preview**. The npm package is not y
 | Understand what DeviceNet solves | [Overview](docs/overview/introduction.md) |
 | Choose a networking setup | [Deployment patterns](docs/overview/networking.md) |
 | Understand the technical model | [Architecture](docs/overview/architecture.md) |
+| Understand Channel, Stream and multiplexing | [Channel model](docs/overview/channel-model.md) |
 | Integrate the SDK | [User guide](docs/guide/getting-started.md) |
 | Add your own providers | [Extension guide](docs/guide/extending/index.md) |
 | Work on DeviceNet itself | [Contributing](CONTRIBUTING.md) |

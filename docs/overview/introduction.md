@@ -54,7 +54,7 @@ const channel = await network.openChannel(deviceId, '/app/session/1')
 
 ![Independent application channels sharing a connection or using separate connections](images/channels.svg)
 
-同一设备的会话、文件、事件等业务可以使用各自独立的通道。支持多路复用的 Transport 可以共享连接，也可以按业务策略使用独占连接或不同连接分组。通道不是固定的消息格式，更不是只能用于聊天。
+同一设备的会话、文件、事件等业务可以使用各自独立的 Channel。Channel 是业务层统一的逻辑通信对象，不等同于底层 Stream、Socket 或 WebRTC DataChannel。它可以直接绑定独占连接、绑定一个底层 Stream/DataChannel，也可以由带 Channel ID 的数据帧在共享连接上实现。支持多路复用的 Transport 可以共享连接，也可以按业务策略使用独占连接或不同连接分组。通道不是固定的消息格式，更不是只能用于聊天。详见[Channel 模型](channel-model.md)。
 
 ## 可以在 DeviceNet 上建设什么？
 
@@ -85,4 +85,4 @@ DeviceNet 不试图发明另一套可靠传输、加密协议或 NAT 穿透算�
 - [能力与状态](capabilities.md)：内置能力、扩展方向和当前验证边界。
 - [快速开始](../guide/getting-started.md)：面向应用开发者的基本使用路径。
 
-当前 0.1.0 为开发预览，源码已有实现不代表所有公网和安全场景已完成验收。
+当前 0.1.0-alpha.1 为开发预览，源码已有实现不代表所有公网和安全场景已完成验收。

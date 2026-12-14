@@ -19,6 +19,8 @@ interface TransportProvider {
 - name 是本机实例标识；type 是双方约定的兼容协议标识。canDial 仅做同步匹配和本地地址策略检查。
 - start 启动实际网络实现，使用 context.publishEndpoints 发布真实、当前可用且可序列化的连接信息。返回的 disposer 绑定该发布代际。
 - dial 创建新逻辑安全连接，验证 expectedPeer，绑定 group/usage，等待远端 Core 准入成功后返回。Core 自己管理复用。
+
+注意：`TransportConnection.openStream()` 是当前 Transport SPI 的方法名，不是对业务 Channel 的定义。它返回的 `ByteChannel` 是 Core 创建公共 Channel 时使用的底层承载。Provider 可以在内部将其绑定到独占 Socket、Yamux/QUIC/SSH Stream、WebRTC DataChannel，或由帧复用器创建的逻辑数据流。业务层始终只看到同一个 `Channel`。
 - stop 停止新的出入站操作、撤回 Endpoint、取消在途请求并释放连接和资源。
 
 ## 双端准入时序
@@ -61,7 +63,17 @@ sequenceDiagram
 | close / abort | 正常或异常清理，停止所有所属流 |
 | path | 实际路径诊断；不确定则 unknown |
 
-ByteChannel 是 Node.js Duplex：可靠、有序、双向、字节模式、有界缓冲、支持半关闭。异常断线不能伪装成正常 EOF。处理 write 背压和读取取消。连接不因业务空闲而被误判为失活。dedicated 只能由连接拨号方打开一个业务流。
+ByteChannel 是 Node.js Duplex：可靠、有序、双向、字节模式、有界缓冲、支持半关闭。异常断线不能伪装成正常 EOF。处理 write 背压和读取取消。连接不因业务空闲而被误判为失活。
+
+实现可选择三种绑定方式：
+
+1. **Direct**：独占 Connection 直接适配为一个 ByteChannel。
+2. **Stream-backed**：每个业务 Channel 绑定一个底层 Stream 或 DataChannel。
+3. **Frame-backed**：在共享承载上使用 Channel ID 帧协议分流，并维护每通道缓冲和生命周期。
+
+`multiplex:true` 表示同一 Connection 能提供多个彼此独立的业务 Channel；它不要求 Provider 必须使用 Stream。若底层是 UDP 等不保证可靠有序的协议，必须在适配层补齐当前 ByteChannel 契约要求的可靠性、有序性、分片重组和流量控制，否则不能声明符合该契约。
+
+当前 SPI 对 dedicated 的限制仍是由连接拨号方打开唯一业务流；这是当前实现契约的约束，不是 Channel 概念本身的要求。未来若允许任一端在同一共享连接上主动创建 Channel，必须同步调整 TransportConnection 的入站/出站契约和测试。
 
 ## 如何写自己的适配器
 
@@ -77,6 +89,6 @@ TCP、Relay、WebRTC 的具体实现是阅读参考。新的网络技术不应�
 
 - 实际身份不匹配必须拒绝；应用层签名不能代替安全会话绑定。
 - 本地与远端拒绝、未知协议、重复请求、协商超时和取消不得泄漏连接。
-- shared/dedicated、group、并发流、背压、半关闭、异常 EOF、资源释放必须实测。
+- shared/dedicated、group、并发 Channel、不同 Binding、背压、半关闭、异常 EOF、资源释放必须实测；关闭单个 Channel 不得误关共享 Connection。
 - Provider 注销、Endpoint 撤回和重注册时隔离迟到回调。
 - 使用同一套业务代码测试新 Transport；不允许业务层调用底层网络库规避 Core。

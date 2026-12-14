@@ -2,7 +2,7 @@
 
 DeviceNet 是面向 Node.js 应用的设备通信 SDK。普通应用只需了解如何启动设备、找到并信任对端、注册业务、打开通道和读写数据，不必先理解网络库内部实现。
 
-> 当前为 0.1.0 源码开发预览，尚未发布 npm 包。以下是实际公共 API 的调用说明，并非已验收的独立示例脚本。可运行示例将在真实通信测试通过后加入仓库。
+> 当前为 0.1.0-alpha.1 源码开发预览。npm 包已完成打包与独立消费者验证配置，但尚未正式发布。以下是实际公共 API 的调用说明，并非已验收的独立示例脚本。可运行示例将在真实通信测试通过后加入仓库。
 
 ## 1. 安装与构建
 
@@ -61,6 +61,6 @@ createMessageChannel 和 textCodec 从 Core 公共入口导出。它们是可选
 
 ## 4. 下一步
 
-先阅读 [创建、发现和信任设备](basics/devices.md)、[发送和接收数据](basics/communication.md) 和 [文件传输](basics/file-transfer.md)。需要指定网络方式、连接优先级或公网配置时，再进入高级使用；只有内置能力无法满足需求时才需要实现 Provider。
+先阅读 [创建、发现和信任设备](basics/devices.md)、[发送和接收数据](basics/communication.md)、[文件传输](basics/file-transfer.md) 和 [Channel 模型](../overview/channel-model.md)。需要指定网络方式、连接优先级或公网配置时，再进入高级使用；只有内置能力无法满足需求时才需要实现 Provider。
 
 Web Explorer 和其他完整示例将在实际测试并提交后补充运行说明。

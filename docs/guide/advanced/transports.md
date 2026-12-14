@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | TcpTransportProvider | 同机、局域网或公网可达 TCP | 监听和公告真实地址；限制 allowDial |
 | RelayTransportProvider | 经指定 Circuit Relay v2 中继 | 需要已配置的外部 Relay 与真实预约 |
-| WebRtcTransportProvider | 通过 ICE 协商网络路径 | 当前 dedicated 单通道；需可互通的信令 |
+| WebRtcTransportProvider | 通过 ICE 协商网络路径 | 当前单通道独占；需可互通的信令 |
 | MdnsDiscoveryProvider | 局域网自动发现 | 仅交换已发布 Endpoint；不授信 |
 | ManualDiscoveryProvider | 手工交换设备描述 | 可持久化；不授信 |
 | LocalTrustProvider | 用户明确确认远端身份 | 宿主先 init，注册后使用 |
@@ -60,4 +60,6 @@ const dispose = signaling.onOutgoing(text => displayForManualCopy(text))
 
 configuredIceServers 来自真实 STUN/TURN 配置，不在公开文档中写入凭据。WebRTC 可能直连或 TURN 中继；不能只因使用 WebRTC 就认定打洞成功。实际路径未被底层确认时显示 unknown。
 
-WebRTC 当前只支持 dedicated，使用 openChannel 而不是主动 connect(shared)。
+当前 WebRTC 实现为一个 PeerConnection 配一个 DataChannel，并在该 DataChannel 上承载内部控制帧和唯一一条业务字节流；能力声明为 `multiplex:false, dedicated:true`。因此当前应使用 openChannel 按需建立独占通道，不要假设 connect(shared) 可以预建 WebRTC 共享连接。
+
+这属于当前 Provider 的实现限制，不是 WebRTC 协议限制。目标架构是在同一 PeerConnection/SCTP 关联上创建多个独立 DataChannel，每个 DataChannel 适配成统一 Channel；后续通道不应重新执行初始 Offer/Answer、ICE 和 DTLS。该能力尚未实现和 PoC 验证。DataChannel 本身是消息接口，Adapter 必须处理分片/重组、缓冲背压、关闭和错误，不能直接把 send() 等同于字节流 write()。详见[Channel 模型](../../overview/channel-model.md)。

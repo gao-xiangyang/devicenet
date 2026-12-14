@@ -6,4 +6,4 @@
 - [内置入口](https://github.com/gao-xiangyang/devicenet/blob/main/src/builtins/index.ts)：内置 Provider 与存储。
 - [辅助工具入口](https://github.com/gao-xiangyang/devicenet/blob/main/src/utilities/index.ts)：信令、QR、实验性 upgradeDuplex。
 
-`src/internal/` 不是受支持的应用扩展 API。自动生成文档也不应将可达的内部实现误认为公共稳定 API。当前 package.json 指向源码，正式发布后公共导入名才使用已验证的 npm exports。
+`src/internal/` 不是受支持的应用扩展 API。自动生成文档也不应将可达的内部实现误认为公共稳定 API。npm 包配置已使用构建后的 dist 作为公开 ESM 入口，但包尚未正式发布。Channel 的公开契约与底层 Binding 的关系见[Channel 模型](../overview/channel-model.md)。

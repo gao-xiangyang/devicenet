@@ -32,7 +32,7 @@ await unsubscribe()
 | channel-opened / channel-closed | 业务通道状态 |
 | provider-error | Provider 异常 |
 
-事件类型以 `NetworkEvent` 为准。早期启动事件可能发生在 Runtime ready 之前，查询接口在 ready 后使用。事件中的信任状态是评估摘要，不代表实际所有上下文都已授权。
+事件类型以 `NetworkEvent` 为准。早期启动事件可能发生在 Runtime ready 之前，查询接口在 ready 后使用。事件中的信任状态是评估摘要，不代表实际所有上下文都已授权。Channel 与 Connection 生命周期相互区分：关闭一条共享连接上的 Channel 不应关闭同连接的其他 Channel；关闭 Connection 或安全上下文失效时，其所有 Channel 都应结束。
 
 ## 错误处理
 

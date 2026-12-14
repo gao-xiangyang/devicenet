@@ -3,6 +3,7 @@ module.exports = {
     'overview/introduction',
     'overview/networking',
     'overview/architecture',
+    'overview/channel-model',
     'overview/capabilities',
   ],
   guide: [
@@ -26,3 +27,5 @@ module.exports = {
   contributing: ['contributing/development', 'contributing/architecture', 'contributing/testing',
     'contributing/documentation', 'contributing/release'],
 }
+
+// Channel model is documented alongside the architecture overview.

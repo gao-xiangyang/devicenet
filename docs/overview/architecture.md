@@ -95,32 +95,39 @@ DeviceNet 的关键取舍是把具体网络技术放在 Transport 内，而不�
 | --- | --- | --- |
 | TCP | libp2p TCP、Noise、Yamux | 共享多通道、独占 |
 | Circuit Relay v2 | libp2p 中继客户端与安全连接适配 | 共享多通道、独占 |
-| WebRTC | werift、ICE、DTLS、DataChannel | 当前独占单通道 |
+| WebRTC | werift、ICE、DTLS、DataChannel | 当前单通道独占；目标为一个 PeerConnection 承载多个独立 DataChannel |
 | 外部实现 | 接入方选择兼容的成熟网络组件 | 按实际能力声明 |
 
-每个 TransportProvider 通过同一契约返回 TransportConnection，并由后者开放独立业务流。Core 不要求第三方连接先转换成 libp2p Stream，也不为了形式统一额外建设 NAT 引擎。
+每个 TransportProvider 通过同一契约返回 TransportConnection。当前 SPI 使用 openStream/onStream 与 ByteChannel 交换底层双向字节承载，但这不意味着业务 Channel 必须等同于 Stream：Provider 可以直接适配独占连接、适配底层原生 Stream/DataChannel，也可以在连接上实现带 Channel ID 的帧复用。Core 不要求第三方连接先转换成 libp2p Stream，也不为了形式统一额外建设 NAT 引擎。详见[统一 Channel 模型](channel-model.md)。
 
 具体网络库自己处理监听、拨号、打洞、信令、身份绑定以及多路复用等实现细节。外部安全网络的适配必须遵守真实身份绑定、双端准入、资源释放和可靠字节通道契约。当前实验性 upgradeDuplex 不提供可无条件使用的安全传输。
 
 Transport 的本地注册名称 name 用于宿主路由；兼容类型 type 用于匹配远端 Endpoint。两者分开，才能允许同一种网络技术按不同配置注册多个实例。
 
-## 6. Connection 与 Channel：让不同业务共用设备网络
+## 6. Connection 与 Channel：统一业务抽象，多种底层绑定
 
-Connection 是 Core 管理的一条实际逻辑安全连接。Channel 是该连接之上的一条独立双向业务字节流。Protocol 是两端约定的应用语义；Group 是连接复用和选路的逻辑边界。
+Connection 是两个设备之间经过身份认证、由 Core 管理的逻辑连接资源。Channel 是面向业务的独立双向通信对象。Protocol 表示两端约定的应用语义；Group 是连接复用和隔离的逻辑边界。
+
+**Channel 不等于 Stream、Socket 或 DataChannel。** 它们是不同 Transport 用来承载 Channel 的底层机制。一个 Channel 可以：
+
+- 直接绑定一个独占 Connection 的数据承载；
+- 绑定一个底层 Stream，例如 Yamux Stream、QUIC Stream 或 SSH Channel；
+- 绑定一个原生 DataChannel；
+- 通过带 Channel ID 的数据帧，在共享连接上实现逻辑分流、独立队列和调度。
+
+因此，实体连接独占和虚拟通道复用不是两种业务类型，而是同一个 Channel 的不同 Binding 实现。虚拟通道也不必一定由 Stream 实现；只要底层提供双向数据承载，并且两端共同实现帧编码、分发、生命周期及所需的可靠性语义，就可以采用数据包/消息帧复用。UDP 等不保证可靠有序的底层协议，必须补齐这些能力才能满足当前 ByteChannel 契约。
 
 ![Shared and dedicated channels across two devices](images/channels.svg)
 
-假设同一对设备同时交换会话事件、工具调用和文件。支持多路复用的 TCP 可以把会话与工具业务放在一条共享 Connection 上；文件可另建独占连接，也可以使用不同 Group 中的共享连接。
-
 | 策略 | 选择行为 |
 | --- | --- |
-| auto | 优先复用符合约束的可用共享连接；需要新建时根据候选及能力选择 |
-| shared | 只使用支持多通道的共享连接，不降级成独占 |
-| dedicated | 新建独占逻辑连接，仅由拨号方打开一条业务 Channel；该通道仍为双向 |
+| auto | 优先复用符合约束的健康共享连接；需要新建时根据候选及能力选择共享或独占承载 |
+| shared | 只使用支持多个独立 Channel 的共享连接，不降级成独占 |
+| dedicated | 为当前业务 Channel 新建独占逻辑连接，不与其他 Channel 复用 |
 
-不同 Group 不共享同一 Core 管理的逻辑安全连接。这不是物理链路、带宽、租户或业务权限隔离。不同逻辑连接仍可能经过同一个网卡或中继。
+`multiplex` 与 `dedicated` 是独立能力：Transport 可以同时支持共享复用和独占连接。它们描述连接承载能力，不决定 Channel 的公开类型。
 
-宿主可配置每组允许的 Transport 和新建候选优先级，业务也可严格指定已注册的 Provider。已有活跃连接不会因优先级变化而自动无损迁移。
+同一个 Connection 只绑定一个 group 和 usage；同一 group 可以有多个 Connection，每个共享 Connection 可以承载多个 Channel。不同 Group 不共享同一 Core 管理的逻辑安全连接。这不是物理链路、带宽、租户或业务权限隔离。Group 也不是数据优先级；优先级和 QoS 属于独立的调度策略，当前不作为 Channel 公共 API 保证。
 
 普通业务只需要：
 
@@ -139,6 +146,8 @@ const channel = await network.openChannel(deviceId, protocol, {
 ```
 
 此处假定本机确已注册名为 tcp 的 Provider，control 组允许它，并且双端策略和传输能力兼容。指定 Transport 不应静默回退到其他实现。
+
+连接建立方向与 Channel 创建方向是两个概念。目标架构允许任一端在已认证的共享 Connection 上按权限创建新的 Channel；具体 Transport 必须支持对应的入站/出站通道操作。当前某些 Provider 仍有限制，详见[通道模型与实现状态](channel-model.md)。
 
 ## 7. 从业务请求到双向通信
 
@@ -167,7 +176,7 @@ sequenceDiagram
 
 ## 8. 上层协议保持自己的语义
 
-Channel 是可靠、有序、全双工、有界缓冲并支持半关闭的字节流契约。它不强制使用 JSON、RPC 或特定消息框架。
+当前公共 Channel 契约是可靠、有序、全双工、有界缓冲并支持半关闭的字节流接口。底层可以是直接连接、Stream、DataChannel 适配器或帧复用器；Channel 不强制使用 JSON、RPC 或特定消息框架。
 
 应用可以自行定义文件头、请求与响应、流式事件等。需要消息边界时，可以使用内置的可选 MessageChannel、textCodec、jsonCodec，也可以使用自己的编码协议。原始 read 的边界与 write 的次数无关；发送成功也不等于远端业务处理完成。
 
@@ -180,7 +189,7 @@ Channel 是可靠、有序、全双工、有界缓冲并支持半关闭的字节
 - 把发现与传输分开，使网络环境变动不等于业务改造。
 - 把发现与授权分开，使平台目录不成为未经验证的信任来源。
 - 把具体网络技术与 Core 分开，让已有和新增 Transport 都能接入。
-- 把 Connection 与 Channel 分开，让设备网络服务于多个独立业务。
+- 把 Connection 与 Channel 分开，并让 Channel 与底层 Stream/帧复用实现解耦，让设备网络服务于多个独立业务。
 - 把控制面与数据面分开，让自有平台可以管理设备而不强制转发业务数据。
 
 这就是 DeviceNet 的价值所在：不是堆叠网络协议，而是提供一个可组合、可复用的设备通信模型。

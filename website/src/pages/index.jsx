@@ -27,7 +27,7 @@ export default function Home() {
                 <Link className="button button--outline button--secondary button--lg" to="/docs/guide/getting-started">快速开始</Link>
                 <Link className={styles.githubLink} href="https://github.com/gao-xiangyang/devicenet">GitHub ↗</Link>
               </div>
-              <p className={styles.note}>MIT · 0.1.0 开发预览 · 当前从源码使用</p>
+              <p className={styles.note}>MIT · 0.1.0-alpha.1 开发预览 · 当前从源码使用</p>
             </div>
             <div className={styles.heroDiagram}>
               <Topology className={styles.diagram} role="img" aria-label="Two applications communicate through their own DeviceNet Core instances. A platform and relay are optional." />
@@ -77,7 +77,8 @@ export default function Home() {
             <div>
               <h2>目标设备 + 业务协议 = 一个通道</h2>
               <p>业务通过 handle 注册服务，通过 openChannel 发起访问。通道可以承载消息、文件、Agent 输出和任意二进制流。</p>
-              <p>支持多路复用时，多个业务可以共用连接；有需要时也可以独占连接或按组隔离复用。</p>
+              <p>支持多路复用时，多个业务可以共用连接；有需要时也可以独占连接或按组隔离复用。Channel 是统一的业务抽象，底层可以绑定独占连接、Stream/DataChannel 或数据帧复用。</p>
+              <Link to="/docs/overview/channel-model">了解统一 Channel 模型 →</Link>
               <Link to="/docs/guide/basics/communication">阅读业务通信指南 →</Link>
             </div>
             <div>

@@ -52,4 +52,4 @@ const result = {received, sha256: hash.digest('hex')}
 
 这不是完整文件协议。真实应用还应约定有界元数据及确认帧、SHA-256 比较、超时、取消、临时文件清理和原子提交。文件名不能成为远端指定任意写路径的机制；同时限制总接收量。必须读取对端确认才能宣称传输完成。
 
-如要一边发送文件一边聊天，使用不同的业务 Channel。支持多路复用的 Transport 可以在同一 Group 共享 Connection，也可以通过 dedicated 或其他 Group 隔离。具体见 [连接策略](../advanced/routing.md)。
+如要一边发送文件一边聊天，使用不同的业务 Channel。文件通道和会话通道对业务层来说是同一种 Channel；底层可分别绑定 Stream/DataChannel、帧复用承载或独占连接。支持多路复用的 Transport 可以在同一 Group 共享 Connection，也可以通过 dedicated 或其他 Group 隔离。具体见 [连接策略](../advanced/routing.md) 和 [Channel 模型](../../overview/channel-model.md)。
