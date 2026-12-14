@@ -37,6 +37,7 @@ export class HubClient implements C.DNDiscoveryProvider {
   private endpointDispose: C.Dispose | undefined
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined
   private registrationTimer: ReturnType<typeof setTimeout> | undefined
+  private connectionTimer: ReturnType<typeof setTimeout> | undefined
   private pongTimer: ReturnType<typeof setTimeout> | undefined
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined
   private backoffMs: number

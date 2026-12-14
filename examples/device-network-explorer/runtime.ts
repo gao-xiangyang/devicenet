@@ -38,7 +38,7 @@ export interface ExplorerSignalingMessage {
   readonly negotiationId: string
   readonly from: C.DeviceId
   readonly to: C.DeviceId
-  readonly type: C.DNSignalingMessage['type']
+  readonly type: DNSignalingMessage['type']
   readonly expiresAt: number
   readonly at: number
   readonly text: string
