@@ -65,6 +65,11 @@ export class DNLocalTrustProvider implements C.DNLocalTrust {
     if (!bytesEqual(publicKey, peer.publicKey)) return { kind: 'deny', reason: 'Trusted public key mismatch' }
     return { kind: 'allow' }
   }
+  isTrusted(deviceId: C.DeviceId, publicKey: Uint8Array): boolean {
+    this.assertInitialized()
+    const record = this.records.get(deviceId)
+    return record !== undefined && bytesEqual(record.publicKey!, publicKey)
+  }
   onChanged(listener: (id?: C.DeviceId) => void): C.Dispose {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }

@@ -31,6 +31,9 @@
   "scripts": {
     "clean": "node scripts/clean.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:examples": "tsc --noEmit -p tsconfig.examples.json",
+    "build:examples": "tsc -p tsconfig.examples.json && node scripts/build-examples.mjs",
+    "example:web": "npm run build:examples && node .examples-dist/examples/device-network-explorer/index.js",
     "build": "npm run clean && tsc -p tsconfig.build.json",
     "test": "npm run build && node --test tests/webrtc-multiplex.test.mjs",
     "prepack": "npm run build",

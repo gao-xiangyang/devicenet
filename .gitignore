@@ -6,6 +6,8 @@ data/
 .tmp-*/
 .device-network/
 .device-network-explorer/
+.examples-dist/
+.example-data/
 *.zip
 
 # Generated documentation
@@ -16,3 +18,5 @@ data/
 # Local SDK release artifacts
 /release/
 /*.tgz
+/.examples-dist/
+/.example-data/

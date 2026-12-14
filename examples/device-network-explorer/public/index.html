@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Device Network 工作台</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="self">
+    <div class="self-main">
+      <div class="self-title">
+        <h1>Device Network 工作台</h1>
+        <span id="selfName" class="self-name"></span>
+      </div>
+      <div class="self-id">
+        <span class="label">本机设备 ID</span>
+        <code id="selfId">读取中…</code>
+      </div>
+      <div id="selfEndpoints" class="self-endpoints"><span class="muted">读取本机连接方式…</span></div>
+    </div>
+    <div class="self-actions">
+      <button id="share" class="primary">复制本机连接信息</button>
+      <div class="hint">把这段信息发给另一台机器，对方粘贴后即可连接</div>
+      <div id="shareResult" class="share-result hidden">
+        <div class="share-result-head">浏览器没有允许自动复制，请手动复制下面这段：</div>
+        <textarea id="shareText" readonly rows="6"></textarea>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="peers">
+      <div class="peers-head">
+        <h2>远程设备</h2>
+        <span id="peerCount" class="count"></span>
+      </div>
+      <div id="peerList" class="peer-list"></div>
+      <div id="peerEmpty" class="empty">
+        还没有远程设备。<br>
+        <span class="muted">在另一台机器上打开这个页面，复制它的连接信息，粘贴到下面。</span>
+      </div>
+      <form id="addForm" class="add">
+        <textarea id="addInput" rows="4" placeholder="粘贴对方的连接信息"></textarea>
+        <div class="add-row">
+          <button type="submit" class="primary">添加并信任</button>
+          <span id="addStatus" class="add-status"></span>
+        </div>
+      </form>
+    </aside>
+
+    <main id="work" class="work">
+      <div id="workEmpty" class="work-empty">
+        <p>在左侧选择一台设备，这里会显示它的连接状态和通信。</p>
+      </div>
+
+      <div id="workBody" class="hidden">
+        <div class="peer-head">
+          <div>
+            <h2 id="peerName"></h2>
+            <code id="peerId" class="peer-id"></code>
+          </div>
+          <div id="peerBadges" class="badges"></div>
+        </div>
+
+        <section class="link">
+          <div class="link-head">
+            <h3>数据链路</h3>
+            <span id="linkState" class="link-state"></span>
+          </div>
+          <div class="link-row">
+            <label>传输方式
+              <select id="transport">
+                <option value="">自动</option>
+                <option value="tcp">TCP</option>
+                <option value="webrtc">WebRTC（需手工交换信令）</option>
+                <option value="relay">Circuit Relay</option>
+              </select>
+            </label>
+            <button id="connect" class="primary">连接</button>
+            <button id="disconnect" class="danger">断开</button>
+            <button id="removePeer" class="ghost">移除这台设备</button>
+          </div>
+          <div id="linkDetail" class="link-detail"></div>
+          <div id="linkError" class="notice error hidden"></div>
+          <div id="signaling" class="signaling hidden">
+            <div class="signal-title">WebRTC 需要手工交换信令</div>
+            <ol>
+              <li>把下面这段 Offer 发给对方，让对方粘贴到它页面上的同一个位置。</li>
+              <li>对方粘贴后，它的页面会给出一段 Answer，再粘贴回这里。</li>
+            </ol>
+            <div class="signal-block">
+              <span class="label">本机产生的信令（发给对方）</span>
+              <textarea id="signalOut" readonly rows="5"></textarea>
+              <button id="signalCopy" class="ghost small">复制</button>
+            </div>
+            <form id="signalForm" class="signal-block">
+              <label class="label" for="signalIn">对方给的信令（粘贴到这里）</label>
+              <textarea id="signalIn" rows="5" placeholder="粘贴对方的 Offer 或 Answer"></textarea>
+              <div class="add-row">
+                <button type="submit" class="primary small">导入</button>
+                <span id="signalStatus" class="add-status"></span>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <section class="chat">
+          <div class="chat-head">
+            <h3>消息</h3>
+            <span id="channelState" class="muted"></span>
+            <button id="openChat" class="primary small">打开通道</button>
+          </div>
+          <div id="log" class="log"></div>
+          <form id="chatForm" class="composer">
+            <textarea id="chatInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+            <button id="send" type="submit" class="primary" disabled>发送</button>
+          </form>
+        </section>
+
+        <section class="files">
+          <div class="chat-head">
+            <h3>文件</h3>
+            <span class="muted">通过同一个设备通道发送，对方收到后可以下载</span>
+          </div>
+          <div class="file-row">
+            <label class="pick">选择文件发送<input id="fileInput" type="file"></label>
+            <span id="fileStatus" class="add-status"></span>
+          </div>
+          <div id="fileList" class="file-list"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <footer class="foot">
+    <span id="footDiscovery"></span>
+    <button id="toggleEvents" class="ghost small">查看网络事件</button>
+  </footer>
+  <section id="events" class="events hidden">
+    <div class="events-head">
+      <span>本机网络事件（最近 200 条）</span>
+      <button id="clearEvents" class="ghost small">收起</button>
+    </div>
+    <div id="eventList" class="event-list"></div>
+  </section>
+
+  <script src="/app.js"></script>
+</body>
+</html>
