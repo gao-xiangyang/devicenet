@@ -2,7 +2,7 @@
 
 使用指南介绍具体任务；公共 TypeScript 类型定义是签名的唯一来源。文档站构建时使用 TypeDoc 自动生成 API Reference，见侧边栏的“API（自动生成）”。GitHub 源码浏览可以直接阅读公共入口：
 
-- [Core 入口](https://github.com/gao-xiangyang/devicenet/blob/main/src/index.ts)：createDeviceNetwork、NetworkError、Channel 与其他公开契约、可选消息封装。
+- [Core 入口](https://github.com/gao-xiangyang/devicenet/blob/main/src/index.ts)：createDeviceNetwork、DNError、Channel 与其他公开契约、可选消息封装。
 - [内置入口](https://github.com/gao-xiangyang/devicenet/blob/main/src/builtins/index.ts)：内置 Provider 与存储。
 - [辅助工具入口](https://github.com/gao-xiangyang/devicenet/blob/main/src/utilities/index.ts)：信令、QR、实验性 upgradeDuplex。
 

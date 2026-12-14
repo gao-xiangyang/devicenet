@@ -1,12 +1,12 @@
 import type * as C from '../contracts/index.js'
-import { NetworkError } from '../errors.js'
-import type { DuplexChannelOptions } from './types.js'
+import { DNError } from '../errors.js'
+import type { DNManagedChannelOptions } from './types.js'
 
 type PendingRead = { resolve: (value: Uint8Array | null) => void; reject: (error: Error) => void }
 
-export class DuplexChannel implements C.Channel {
-  private readonly carrier: C.ByteChannel
-  private readonly options: DuplexChannelOptions
+export class DNManagedChannel implements C.DNChannel {
+  private readonly carrier: C.DNChannelIO
+  private readonly options: DNManagedChannelOptions
   private readonly queue: Uint8Array[] = []
   private readonly readReleases = new Map<Uint8Array, () => void>()
   private readonly pendingReads: PendingRead[] = []
@@ -22,7 +22,7 @@ export class DuplexChannel implements C.Channel {
   readonly protocol: C.ProtocolId
   readonly group: string
   readonly connectionId: string
-  private _state: C.ChannelState = 'opening'
+  private _state: C.DNChannelState = 'opening'
   readonly closed: Promise<C.CloseInfo>
   private resolveClosed!: (reason: C.CloseInfo) => void
   private terminal = false
@@ -30,7 +30,7 @@ export class DuplexChannel implements C.Channel {
   private closeRequested = false
   private readonly signalAbortListener: () => void
 
-  constructor(carrier: C.ByteChannel, options: DuplexChannelOptions) {
+  constructor(carrier: C.DNChannelIO, options: DNManagedChannelOptions) {
     this.carrier = carrier
     this.options = options
     this.id = options.id
@@ -40,12 +40,12 @@ export class DuplexChannel implements C.Channel {
     this.connectionId = options.connectionId
     this.closed = new Promise<C.CloseInfo>((resolve) => { this.resolveClosed = resolve })
     this._state = 'open'
-    this.signalAbortListener = () => this.abort(new NetworkError('CANCELLED', 'Channel operation was cancelled'))
+    this.signalAbortListener = () => this.abort(new DNError('CANCELLED', 'DNChannel operation was cancelled'))
     this.bindCarrier()
     if (options.signal.aborted) this.signalAbortListener()
     else options.signal.addEventListener('abort', this.signalAbortListener, { once: true })
   }
-  get state(): C.ChannelState { return this._state }
+  get state(): C.DNChannelState { return this._state }
   read(): Promise<Uint8Array | null> {
     if (this.terminal) {
       if (this.terminalError) return Promise.reject(this.terminalError)
@@ -60,7 +60,7 @@ export class DuplexChannel implements C.Channel {
       return Promise.resolve(null)
     }
     try { this.options.assertUsable() } catch (error) { return Promise.reject(error) }
-    if (this.reading) return Promise.reject(new NetworkError('CHANNEL_BUSY', 'Channel allows one reader'))
+    if (this.reading) return Promise.reject(new DNError('CHANNEL_BUSY', 'DNChannel allows one reader'))
     this.reading = true
     const queued = this.queue.shift()
     if (queued) {
@@ -80,12 +80,12 @@ export class DuplexChannel implements C.Channel {
     })
   }
   write(data: Uint8Array): Promise<void> {
-    if (this.terminal) return Promise.reject(this.terminalError ?? new NetworkError('CHANNEL_CLOSED', 'Channel write side is closed'))
+    if (this.terminal) return Promise.reject(this.terminalError ?? new DNError('CHANNEL_CLOSED', 'DNChannel write side is closed'))
     try { this.options.assertUsable() } catch (error) { return Promise.reject(error) }
-    if (this.writeEnded || this._state === 'closed' || this._state === 'aborted') return Promise.reject(new NetworkError('CHANNEL_CLOSED', 'Channel write side is closed'))
+    if (this.writeEnded || this._state === 'closed' || this._state === 'aborted') return Promise.reject(new DNError('CHANNEL_CLOSED', 'DNChannel write side is closed'))
     if (data.byteLength === 0) return Promise.resolve()
     if (data.byteLength > this.options.maxPendingWriteBytes || this.pendingWriteBytes + data.byteLength > this.options.maxPendingWriteBytes) {
-      return Promise.reject(new NetworkError('RESOURCE_LIMIT', 'Channel write buffer limit exceeded'))
+      return Promise.reject(new DNError('RESOURCE_LIMIT', 'DNChannel write buffer limit exceeded'))
     }
     const releaseGlobal = this.options.reserveWriteBytes(data.byteLength)
     const copy = Uint8Array.from(data)
@@ -151,7 +151,7 @@ export class DuplexChannel implements C.Channel {
     let timeoutId: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<void>((resolve) => {
       timeoutId = setTimeout(() => {
-        this.abort(new NetworkError('CONNECT_TIMEOUT', 'Channel close timed out'))
+        this.abort(new DNError('CONNECT_TIMEOUT', 'DNChannel close timed out'))
         resolve()
       }, this.options.closeTimeoutMs)
     })
@@ -163,13 +163,13 @@ export class DuplexChannel implements C.Channel {
   }
   abort(error?: Error): void {
     if (this.terminal) return
-    const reason = error ?? new Error('Channel aborted')
+    const reason = error ?? new Error('DNChannel aborted')
     this._state = 'aborted'
     try { this.carrier.destroy(reason) } catch { /* already destroyed */ }
-    const code = reason instanceof NetworkError ? reason.code : 'CHANNEL_CLOSED'
+    const code = reason instanceof DNError ? reason.code : 'CHANNEL_CLOSED'
     this.finish({ kind: 'aborted', error: { code, message: reason.message } })
   }
-  snapshot(): C.ChannelInfo {
+  snapshot(): C.DNChannelInfo {
     return {
       id: this.id,
       deviceId: this.deviceId,
@@ -235,7 +235,7 @@ export class DuplexChannel implements C.Channel {
     }
   }
   private async writeChunk(data: Uint8Array): Promise<void> {
-    if (this.terminal || this._state === 'closed' || this._state === 'aborted') throw new NetworkError('CHANNEL_CLOSED', 'Channel write side is closed')
+    if (this.terminal || this._state === 'closed' || this._state === 'aborted') throw new DNError('CHANNEL_CLOSED', 'DNChannel write side is closed')
     this.options.assertUsable()
     await new Promise<void>((resolve, reject) => {
       const callback = (error?: Error | null) => error ? reject(error) : resolve()
@@ -256,7 +256,7 @@ export class DuplexChannel implements C.Channel {
       this._state = 'closed'
     } else {
       this._state = 'aborted'
-      const error = new NetworkError(reason.error.code, reason.error.message)
+      const error = new DNError(reason.error.code, reason.error.message)
       this.terminalError = error
       for (const pending of this.pendingReads.splice(0)) {
         this.reading = false
@@ -264,8 +264,8 @@ export class DuplexChannel implements C.Channel {
       }
     }
     const writeError = reason.kind === 'aborted'
-      ? new NetworkError(reason.error.code, reason.error.message)
-      : new NetworkError('CHANNEL_CLOSED', 'Channel closed')
+      ? new DNError(reason.error.code, reason.error.message)
+      : new DNError('CHANNEL_CLOSED', 'DNChannel closed')
     for (const reject of [...this.pendingWriteRejectors]) reject(writeError)
     this.pendingWriteRejectors.clear()
     if (reason.kind === 'aborted') {

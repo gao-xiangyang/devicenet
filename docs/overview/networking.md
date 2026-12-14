@@ -11,7 +11,7 @@ DeviceNet 不定义一个强制的组网拓扑。部署方决定设备怎样被�
 两端核对指纹并明确建立本地信任后，使用 TCP Transport 打开业务 Channel。这里的发现通过人工交换完成，不要求公共目录、账号或信令服务。
 
 - Discovery：Manual，描述可以使用 QR 工具编码和导入。
-- Trust：LocalTrust。
+- Trust：DNLocalTrust。
 - Transport：TCP。
 
 适用于同机联调、两台已知电脑、隔离环境中的定向通信。地址必须真正可达，二维码本身不能建立连接或证明信任。
@@ -47,7 +47,7 @@ mDNS 依赖组播和局域网可达性；发现的设备仍需授权。它不能
 
 ### WebRTC
 
-利用 werift 自己的 ICE、DTLS 与 DataChannel。双方需要交换一次协商产生的 Offer/Answer 等信息；内置 ManualSignalingExchange 可以帮助人工交换已签名信令。自动化平台可以提供自己的信令交换适配器。
+利用 werift 自己的 ICE、DTLS 与 DataChannel。双方需要交换一次协商产生的 Offer/Answer 等信息；内置 DNManualSignalingExchange 可以帮助人工交换已签名信令。自动化平台可以提供自己的信令交换适配器。
 
 WebRTC 不等于一定直连。可能需要 STUN 或 TURN，并受 NAT、防火墙、候选可达性与部署策略影响。当前 WebRTC Provider 仅支持单通道独占连接（`multiplex:false, dedicated:true`）；这是当前实现限制，不是 WebRTC 协议限制。目标架构是在同一个 PeerConnection/SCTP 关联上为不同业务 Channel 创建独立 DataChannel，避免每条业务通道重新执行 Offer/Answer、ICE 和 DTLS。该能力尚未实现和验收，当前使用仍应按独占单通道能力规划。参见[Channel 模型](channel-model.md)。
 
@@ -67,12 +67,12 @@ WebRTC 不等于一定直连。可能需要 STUN 或 TURN，并受 NAT、防火�
 
 | 场景 | 发现 | 授权 | 传输 | 前提与状态 |
 | --- | --- | --- | --- | --- |
-| 已知设备 | Manual / QR | LocalTrust | TCP | 内置；可达地址 |
-| 局域网发现 | mDNS | LocalTrust | TCP | 内置；组播与连接可达 |
-| 跨网络人工协商 | Manual | LocalTrust | WebRTC | 内置；需信令与可达 ICE 路径 |
-| 通过指定中继 | Manual 或兼容发现 | LocalTrust 或外部策略 | Circuit Relay v2 | 内置客户端；外部 Relay |
+| 已知设备 | Manual / QR | DNLocalTrust | TCP | 内置；可达地址 |
+| 局域网发现 | mDNS | DNLocalTrust | TCP | 内置；组播与连接可达 |
+| 跨网络人工协商 | Manual | DNLocalTrust | WebRTC | 内置；需信令与可达 ICE 路径 |
+| 通过指定中继 | Manual 或兼容发现 | DNLocalTrust 或外部策略 | Circuit Relay v2 | 内置客户端；外部 Relay |
 | 自有账户平台 | 自定义 HTTP 等 | 自定义平台 Trust | 内置或外部 Transport | 需要平台适配 |
-| MQTT 设备发现 | 自定义 MQTT | LocalTrust 或外部策略 | 内置或外部 Transport | 需要编写 Discovery；MQTT 不是必然的数据通道 |
+| MQTT 设备发现 | 自定义 MQTT | DNLocalTrust 或外部策略 | 内置或外部 Transport | 需要编写 Discovery；MQTT 不是必然的数据通道 |
 | 企业定制 | 自定义资产目录 | 企业授权 | 允许的安全 Transport | 需要对应适配及验收 |
 
 表中“内置”表示当前源码具备相应实现，而非所有环境的生产验收通过。

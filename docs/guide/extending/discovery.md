@@ -1,13 +1,13 @@
-# 实现 DiscoveryProvider
+# 实现 DNDiscoveryProvider
 
 Discovery 的职责是交换公开设备描述；它不生成 Transport 连接地址，不执行拨号，也不授予信任。
 
 ## 接口
 
 ```ts
-interface DiscoveryProvider {
+interface DNDiscoveryProvider {
   readonly name: string
-  start(context: DiscoveryContext): void | Promise<void>
+  start(context: DNDiscoveryContext): void | Promise<void>
   stop(): void | Promise<void>
 }
 ```
@@ -37,11 +37,11 @@ sequenceDiagram
     D->>C: announce / remove
 ```
 
-建议由接入方实现串行 HTTP 轮询。start 中保留 DiscoveryContext，使用 localIdentity 和 getLocalEndpoints 上报本机公开描述，再获取设备列表并校验数据。仅在获得成功且完整的快照后，对远端设备调用 announce/remove。失败请求不等于空列表。
+建议由接入方实现串行 HTTP 轮询。start 中保留 DNDiscoveryContext，使用 localIdentity 和 getLocalEndpoints 上报本机公开描述，再获取设备列表并校验数据。仅在获得成功且完整的快照后，对远端设备调用 announce/remove。失败请求不等于空列表。
 
 可以采用 PUT devices/{deviceId} 和 GET devices（全量 JSON 数组）作为平台 API 的设计示意，真实 URL、字段及授权方式由接入方决定。HTTP 设备目录必须在服务端验证设备与账户归属、签发合理租期并隔离不同账户。
 
-实现 DiscoveryProvider 后，宿主调用 network.registerDiscovery(provider)，并在 Runtime 启动后等待返回的 registration.ready。运行期间注册亦使用相同契约。
+实现 DNDiscoveryProvider 后，宿主调用 network.registerDiscovery(provider)，并在 Runtime 启动后等待返回的 registration.ready。运行期间注册亦使用相同契约。
 
 当前不附带未经实网测试的独立 HTTP Provider 源码。
 

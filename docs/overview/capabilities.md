@@ -8,15 +8,15 @@ DeviceNet 旨在让多数应用从常用网络能力开始，缺少某个能力�
 
 | 实现 | 适用情况 | 说明 |
 | --- | --- | --- |
-| ManualDiscoveryProvider | 已知设备、人工配对、隔离环境 | 导入公开描述并持久保存 |
-| MdnsDiscoveryProvider | 支持组播的局域网 | 自动交换已发布的设备连接信息 |
+| DNManualDiscoveryProvider | 已知设备、人工配对、隔离环境 | 导入公开描述并持久保存 |
+| DNMdnsDiscoveryProvider | 支持组播的局域网 | 自动交换已发布的设备连接信息 |
 | QR 编码工具 | 手工描述交换 | 编码、解码和验证，不是独立 Discovery 或信任机制 |
 
 同一设备允许有多个发现来源；地址变化不必改变设备身份。mDNS 的实际多机和组播行为仍需完整验收。
 
 ### Trust：决定是否允许通信
 
-LocalTrustProvider 保存明确授权的设备身份和公钥。宿主通过可信渠道核对身份后建立信任。Core 在安全连接准入时评估适用的 Trust，并提供授权变更通知机制。
+DNLocalTrustProvider 保存明确授权的设备身份和公钥。宿主通过可信渠道核对身份后建立信任。Core 在安全连接准入时评估适用的 Trust，并提供授权变更通知机制。
 
 平台信任和企业授权可以接入，但不是当前的内置 Provider。短期授权到期、撤销与并发交互仍需要正式回归。
 
@@ -40,10 +40,10 @@ Core 的公共入口独立于具体网络库，内置实现由宿主装配。实
 
 | 你已有的能力 | 接入方式 | 可以继续复用 |
 | --- | --- | --- |
-| 账户后台或设备目录 | 自定义 Discovery | LocalTrust、TCP、WebRTC、Relay |
+| 账户后台或设备目录 | 自定义 Discovery | DNLocalTrust、TCP、WebRTC、Relay |
 | 企业授权服务 | 自定义 Trust | 现有 Discovery 与 Transport |
 | 成熟安全网络 | 自定义 Transport | 设备目录、Trust、路由与业务接口 |
-| 定向消息服务 | SignalingExchange | 使用该信令的具体 Transport |
+| 定向消息服务 | DNSignalingExchange | 使用该信令的具体 Transport |
 | 自有存储或密钥管理 | 对应存储契约 | Core 与内置 Provider |
 
 扩展方向不表示项目已经附带所有第三方适配器。外部实现必须满足相应接口和安全约束。

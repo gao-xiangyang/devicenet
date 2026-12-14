@@ -2,31 +2,31 @@ import type * as C from '../../contracts/index.js'
 import { Bonjour, type Browser, type Service } from 'bonjour-service'
 import { isIP } from 'node:net'
 
-export interface MdnsOptions { readonly serviceName: string; readonly ttlMs: number; readonly deviceName?: string; readonly port?: number; readonly host?: string; readonly transport?: string }
+export interface DNMdnsOptions { readonly serviceName: string; readonly ttlMs: number; readonly deviceName?: string; readonly port?: number; readonly host?: string; readonly transport?: string }
 
 const SERVICE_TYPE = 'dsh-net'
 
-export class MdnsDiscoveryProvider implements C.DiscoveryProvider {
+export class DNMdnsDiscoveryProvider implements C.DNDiscoveryProvider {
   readonly name: string
-  private readonly options: MdnsOptions
+  private readonly options: DNMdnsOptions
   private bonjour: Bonjour | undefined
   private browser: Browser | undefined
   private readonly published = new Map<string, ReturnType<Bonjour['publish']>>()
   private endpointDispose: C.Dispose | undefined
   private expiryTimer: ReturnType<typeof setInterval> | undefined
   private publishedKey: string | undefined
-  private context: C.DiscoveryContext | undefined
+  private context: C.DNDiscoveryContext | undefined
   /** Browser callbacks can report one service per interface. Keep every service so
    * the directory receives the merged endpoint set for the device. */
   private readonly records = new Map<string, Map<string, MdnsRecord>>()
 
-  constructor(options: MdnsOptions, name = 'mdns') {
+  constructor(options: DNMdnsOptions, name = 'mdns') {
     if (!options.serviceName || options.ttlMs <= 0) throw new TypeError('Invalid mDNS options')
     this.options = options
     this.name = name
   }
 
-  async start(context: C.DiscoveryContext): Promise<void> {
+  async start(context: C.DNDiscoveryContext): Promise<void> {
     if (this.context) return
     this.context = context
     this.bonjour = new Bonjour()
@@ -57,7 +57,7 @@ export class MdnsDiscoveryProvider implements C.DiscoveryProvider {
   private announce(service: Service): void {
     const context = this.context
     if (!context || service.txt?.id === undefined || service.txt?.pk === undefined) return
-    let advertisement: C.DeviceAdvertisement
+    let advertisement: C.DNDeviceAdvertisement
     try { advertisement = decodeAdvertisement(service.txt, service, this.options.ttlMs, undefined, this.options.transport ?? 'tcp') } catch { return }
     try {
       const services = this.records.get(advertisement.id) ?? new Map<string, MdnsRecord>()
@@ -137,7 +137,7 @@ export class MdnsDiscoveryProvider implements C.DiscoveryProvider {
     this.publishedKey = undefined
   }
 
-  private selectEndpoints(endpoints: readonly C.DeviceEndpoint[]): readonly C.DeviceEndpoint[] {
+  private selectEndpoints(endpoints: readonly C.DNDeviceEndpoint[]): readonly C.DNDeviceEndpoint[] {
     const transport = this.options.transport ?? 'tcp'
     if (this.options.port !== undefined) {
       const matching = endpoints.filter((endpoint) => endpoint.transport === transport && isTcpAddress(endpoint.address) && endpoint.address.port === this.options.port)
@@ -147,11 +147,11 @@ export class MdnsDiscoveryProvider implements C.DiscoveryProvider {
   }
 }
 
-function encodeAdvertisement(identity: C.DeviceIdentity): Record<string, string> {
+function encodeAdvertisement(identity: C.DNDeviceIdentity): Record<string, string> {
   return { v: '1', id: identity.id, pk: Buffer.from(identity.publicKey).toString('base64url') }
 }
 
-function decodeAdvertisement(txt: Record<string, unknown>, service: Service, ttlMs: number, expiresAt = Date.now() + ttlMs, transport = 'tcp'): C.DeviceAdvertisement {
+function decodeAdvertisement(txt: Record<string, unknown>, service: Service, ttlMs: number, expiresAt = Date.now() + ttlMs, transport = 'tcp'): C.DNDeviceAdvertisement {
   if (txt.v !== '1' || typeof txt.id !== 'string' || typeof txt.pk !== 'string') throw new Error('Invalid mDNS TXT record')
   const hosts = [...new Set([...(service.addresses ?? []), service.host].filter((host): host is string => isPublishableHost(host) && isIP(host) === 4))]
   if (hosts.length === 0 || !Number.isInteger(service.port) || service.port <= 0 || service.port > 65535) throw new Error('mDNS service has no dialable address')
@@ -161,14 +161,14 @@ function decodeAdvertisement(txt: Record<string, unknown>, service: Service, ttl
 
 interface MdnsRecord { readonly service: Service; readonly expiresAt: number }
 
-function mergeAdvertisements(records: readonly MdnsRecord[], ttlMs: number, transport: string): C.DeviceAdvertisement {
+function mergeAdvertisements(records: readonly MdnsRecord[], ttlMs: number, transport: string): C.DNDeviceAdvertisement {
   const first = records[0]!.service
   const payloads = records.map((record) => {
     const advertisement = decodeAdvertisement(record.service.txt ?? {}, record.service, ttlMs, record.expiresAt, transport)
     return { advertisement }
   })
   const firstAdvertisement = payloads[0]!.advertisement
-  const endpoints = new Map<string, C.DeviceEndpoint>()
+  const endpoints = new Map<string, C.DNDeviceEndpoint>()
   for (const item of payloads) {
     for (const endpoint of item.advertisement.endpoints) {
       const key = `${endpoint.transport}\u0000${JSON.stringify(endpoint.address)}`

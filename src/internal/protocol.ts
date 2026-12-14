@@ -1,22 +1,22 @@
 import type * as C from '../contracts/index.js'
-import { NetworkError } from '../errors.js'
+import { DNError } from '../errors.js'
 import type { ProtocolEntry } from './types.js'
-import type { DuplexChannel } from './channel.js'
+import type { DNManagedChannel } from './channel.js'
 
-export class ProtocolRegistry {
-  private readonly limits: C.NetworkLimits
+export class DNProtocolRegistry {
+  private readonly limits: C.DNNetworkLimits
   private readonly entries = new Map<C.ProtocolId, ProtocolEntry>()
-  private readonly channels = new Map<ProtocolEntry, Set<DuplexChannel>>()
+  private readonly channels = new Map<ProtocolEntry, Set<DNManagedChannel>>()
   private generation = 0
   private stopped = false
 
-  constructor(limits: C.NetworkLimits) { this.limits = limits }
+  constructor(limits: C.DNNetworkLimits) { this.limits = limits }
 
-  register(protocol: C.ProtocolId, handler: C.ChannelHandler): C.Dispose {
+  register(protocol: C.ProtocolId, handler: C.DNChannelHandler): C.Dispose {
     this.assertProtocol(protocol)
     if (typeof handler !== 'function') throw new TypeError('Protocol handler must be a function')
-    if (this.stopped) throw new NetworkError('NETWORK_STOPPED', 'Protocol registry is stopped')
-    if (this.entries.has(protocol)) throw new NetworkError('PROTOCOL_DUPLICATE', `Protocol is already registered: ${protocol}`)
+    if (this.stopped) throw new DNError('NETWORK_STOPPED', 'Protocol registry is stopped')
+    if (this.entries.has(protocol)) throw new DNError('PROTOCOL_DUPLICATE', `Protocol is already registered: ${protocol}`)
     const controller = new AbortController()
     const entry: ProtocolEntry = { protocol, generation: ++this.generation, handler, signal: controller.signal, controller }
     this.entries.set(protocol, entry)
@@ -32,10 +32,10 @@ export class ProtocolRegistry {
   lookup(protocol: C.ProtocolId): ProtocolEntry | undefined { return this.entries.get(protocol) }
   isCurrent(entry: ProtocolEntry): boolean { return this.entries.get(entry.protocol) === entry && !entry.signal.aborted }
 
-  attach(entry: ProtocolEntry, channel: DuplexChannel): C.Dispose {
-    if (!this.isCurrent(entry)) throw new NetworkError('PROTOCOL_UNSUPPORTED', `Protocol is no longer registered: ${entry.protocol}`)
+  attach(entry: ProtocolEntry, channel: DNManagedChannel): C.Dispose {
+    if (!this.isCurrent(entry)) throw new DNError('PROTOCOL_UNSUPPORTED', `Protocol is no longer registered: ${entry.protocol}`)
     const owned = this.channels.get(entry)
-    if (!owned) throw new NetworkError('PROTOCOL_UNSUPPORTED', `Protocol is no longer registered: ${entry.protocol}`)
+    if (!owned) throw new DNError('PROTOCOL_UNSUPPORTED', `Protocol is no longer registered: ${entry.protocol}`)
     owned.add(channel)
     let disposed = false
     const release = () => {
@@ -46,10 +46,10 @@ export class ProtocolRegistry {
     void channel.closed.then(release, release)
     return release
   }
-  /** Start a tracked task, not a Promise that blocks remote openStream until business finishes. */
-  dispatch(entry: ProtocolEntry, channel: DuplexChannel, context: C.ChannelContext): void {
+  /** Start a tracked task, not a Promise that blocks remote openChannel until business finishes. */
+  dispatch(entry: ProtocolEntry, channel: DNManagedChannel, context: C.DNChannelContext): void {
     if (!this.isCurrent(entry)) {
-      channel.abort(new NetworkError('PROTOCOL_UNSUPPORTED', `Protocol is no longer registered: ${entry.protocol}`))
+      channel.abort(new DNError('PROTOCOL_UNSUPPORTED', `Protocol is no longer registered: ${entry.protocol}`))
       return
     }
     void Promise.resolve().then(async () => {
@@ -76,7 +76,7 @@ export class ProtocolRegistry {
     entry.controller.abort()
     const owned = this.channels.get(entry)
     this.channels.delete(entry)
-    for (const channel of owned ?? []) channel.abort(new NetworkError('PROTOCOL_UNSUPPORTED', `Protocol unregistered: ${entry.protocol}`))
+    for (const channel of owned ?? []) channel.abort(new DNError('PROTOCOL_UNSUPPORTED', `Protocol unregistered: ${entry.protocol}`))
   }
 
   private assertProtocol(protocol: C.ProtocolId): void {

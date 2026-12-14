@@ -1,43 +1,43 @@
 import { createPublicKey, verify } from 'node:crypto'
-import type { DeviceId, DeviceIdentity, Dispose, IdentityKeyHolder } from '../../contracts/index.js'
-import { NetworkError } from '../../errors.js'
+import type { DeviceId, DNDeviceIdentity, Dispose, DNIdentityKeyHolder } from '../../contracts/index.js'
+import { DNError } from '../../errors.js'
 import { deriveDeviceId } from '../../internal/identity.js'
 
-export type SignalingMessageType = 'offer' | 'answer' | 'cancel'
-export type SignalingJson = null | boolean | number | string | readonly SignalingJson[] | { readonly [key: string]: SignalingJson }
+export type DNSignalingMessageType = 'offer' | 'answer' | 'cancel'
+export type DNSignalingJson = null | boolean | number | string | readonly DNSignalingJson[] | { readonly [key: string]: DNSignalingJson }
 
-export interface SignalingMessage {
+export interface DNSignalingMessage {
   readonly version: 1
   readonly negotiationId: string
   readonly from: DeviceId
   readonly to: DeviceId
-  readonly type: SignalingMessageType
-  readonly payload: SignalingJson
+  readonly type: DNSignalingMessageType
+  readonly payload: DNSignalingJson
   readonly expiresAt: number
   readonly publicKey: string
   readonly signature: string
 }
 
-export interface SignalingMessageInput {
+export interface DNSignalingMessageInput {
   readonly version?: 1
   readonly negotiationId: string
   readonly from?: DeviceId
   readonly to: DeviceId
-  readonly type: SignalingMessageType
-  readonly payload: SignalingJson
+  readonly type: DNSignalingMessageType
+  readonly payload: DNSignalingJson
   readonly expiresAt: number
 }
 
-export interface SignalingExchange {
-  send(message: SignalingMessageInput, signal?: AbortSignal): Promise<void>
-  subscribe(handler: (message: SignalingMessage) => void | Promise<void>): Dispose
+export interface DNSignalingExchange {
+  send(message: DNSignalingMessageInput, signal?: AbortSignal): Promise<void>
+  subscribe(handler: (message: DNSignalingMessage) => void | Promise<void>): Dispose
   /** Core-owned identity material is bound when the Transport starts. */
-  configure?(localIdentity: DeviceIdentity, localKey: IdentityKeyHolder): void
+  configure?(localIdentity: DNDeviceIdentity, localKey: DNIdentityKeyHolder): void
 }
 
-export interface ManualSignalingExchangeOptions {
-  readonly localIdentity?: DeviceIdentity
-  readonly localKey?: IdentityKeyHolder
+export interface DNManualSignalingExchangeOptions {
+  readonly localIdentity?: DNDeviceIdentity
+  readonly localKey?: DNIdentityKeyHolder
   readonly maxMessageBytes?: number
   readonly now?: () => number
 }
@@ -45,16 +45,16 @@ export interface ManualSignalingExchangeOptions {
 const DEFAULT_MAX_MESSAGE_BYTES = 64 * 1024
 const MAX_SIGNALING_LIFETIME_MS = 24 * 60 * 60 * 1000
 
-export class ManualSignalingExchange implements SignalingExchange {
-  private localIdentity: DeviceIdentity | undefined
-  private localKey: IdentityKeyHolder | undefined
+export class DNManualSignalingExchange implements DNSignalingExchange {
+  private localIdentity: DNDeviceIdentity | undefined
+  private localKey: DNIdentityKeyHolder | undefined
   private readonly maxMessageBytes: number
   private readonly now: () => number
-  private readonly handlers = new Set<(message: SignalingMessage) => void | Promise<void>>()
+  private readonly handlers = new Set<(message: DNSignalingMessage) => void | Promise<void>>()
   private readonly outgoing = new Set<(text: string) => void>()
   private readonly seen = new Map<string, number>()
 
-  constructor(options: ManualSignalingExchangeOptions = {}) {
+  constructor(options: DNManualSignalingExchangeOptions = {}) {
     if (options.maxMessageBytes !== undefined && (!Number.isInteger(options.maxMessageBytes) || options.maxMessageBytes < 1024)) throw new TypeError('maxMessageBytes must be at least 1024')
     if ((options.localIdentity === undefined) !== (options.localKey === undefined)) throw new TypeError('localIdentity and localKey must be provided together')
     this.localIdentity = options.localIdentity === undefined ? undefined : { id: options.localIdentity.id, publicKey: Uint8Array.from(options.localIdentity.publicKey) }
@@ -63,22 +63,22 @@ export class ManualSignalingExchange implements SignalingExchange {
     this.now = options.now ?? Date.now
   }
 
-  configure(localIdentity: DeviceIdentity, localKey: IdentityKeyHolder): void {
-    if (this.localIdentity && this.localIdentity.id !== localIdentity.id) throw new NetworkError('IDENTITY_MISMATCH', 'Manual signaling identity cannot change')
-    if (this.localIdentity && !sameBytes(this.localIdentity.publicKey, localIdentity.publicKey)) throw new NetworkError('IDENTITY_MISMATCH', 'Manual signaling public key cannot change')
+  configure(localIdentity: DNDeviceIdentity, localKey: DNIdentityKeyHolder): void {
+    if (this.localIdentity && this.localIdentity.id !== localIdentity.id) throw new DNError('IDENTITY_MISMATCH', 'Manual signaling identity cannot change')
+    if (this.localIdentity && !sameBytes(this.localIdentity.publicKey, localIdentity.publicKey)) throw new DNError('IDENTITY_MISMATCH', 'Manual signaling public key cannot change')
     this.localIdentity ??= { id: localIdentity.id, publicKey: Uint8Array.from(localIdentity.publicKey) }
     this.localKey ??= localKey
   }
 
-  async send(input: SignalingMessageInput, signal?: AbortSignal): Promise<void> {
-    if (signal?.aborted) throw new NetworkError('CANCELLED', 'Signaling send was cancelled')
-    if (this.outgoing.size === 0) throw new NetworkError('PROVIDER_UNAVAILABLE', 'Manual signaling has no outgoing receiver')
-    if (input.expiresAt > this.now() + MAX_SIGNALING_LIFETIME_MS) throw new NetworkError('FRAME_INVALID', 'Signaling message expiry is too far in the future')
+  async send(input: DNSignalingMessageInput, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) throw new DNError('CANCELLED', 'Signaling send was cancelled')
+    if (this.outgoing.size === 0) throw new DNError('PROVIDER_UNAVAILABLE', 'Manual signaling has no outgoing receiver')
+    if (input.expiresAt > this.now() + MAX_SIGNALING_LIFETIME_MS) throw new DNError('FRAME_INVALID', 'Signaling message expiry is too far in the future')
     const message = await this.sign(input)
     const text = JSON.stringify(message)
     this.assertSize(text)
     for (const listener of [...this.outgoing]) {
-      if (signal?.aborted) throw new NetworkError('CANCELLED', 'Signaling send was cancelled')
+      if (signal?.aborted) throw new DNError('CANCELLED', 'Signaling send was cancelled')
       try { listener(text) } catch { /* transport adapters are isolated */ }
     }
   }
@@ -88,37 +88,37 @@ export class ManualSignalingExchange implements SignalingExchange {
     return () => { this.outgoing.delete(listener) }
   }
 
-  subscribe(handler: (message: SignalingMessage) => void | Promise<void>): Dispose {
+  subscribe(handler: (message: DNSignalingMessage) => void | Promise<void>): Dispose {
     this.handlers.add(handler)
     return () => { this.handlers.delete(handler) }
   }
 
   async importMessage(text: string, signal?: AbortSignal): Promise<void> {
-    if (signal?.aborted) throw new NetworkError('CANCELLED', 'Signaling import was cancelled')
+    if (signal?.aborted) throw new DNError('CANCELLED', 'Signaling import was cancelled')
     this.assertSize(text)
     let value: unknown
-    try { value = JSON.parse(text) } catch (error) { throw new NetworkError('FRAME_INVALID', 'Signaling message is not valid JSON', { cause: error }) }
+    try { value = JSON.parse(text) } catch (error) { throw new DNError('FRAME_INVALID', 'Signaling message is not valid JSON', { cause: error }) }
     const message = this.validate(value)
     const localIdentity = this.requireIdentity()
-    if (message.to !== localIdentity.id) throw new NetworkError('BINDING_REJECTED', 'Signaling message target does not match this device')
+    if (message.to !== localIdentity.id) throw new DNError('BINDING_REJECTED', 'Signaling message target does not match this device')
     const now = this.now()
-    if (message.expiresAt <= now) throw new NetworkError('CONNECT_TIMEOUT', 'Signaling message has expired')
-    if (message.expiresAt > now + MAX_SIGNALING_LIFETIME_MS) throw new NetworkError('FRAME_INVALID', 'Signaling message expiry is too far in the future')
+    if (message.expiresAt <= now) throw new DNError('CONNECT_TIMEOUT', 'Signaling message has expired')
+    if (message.expiresAt > now + MAX_SIGNALING_LIFETIME_MS) throw new DNError('FRAME_INVALID', 'Signaling message expiry is too far in the future')
     // The wire signature may have more than one accepted base64 spelling.
     // Replay tracking must use the verified bytes, otherwise a re-encoded
     // copy of the same signed message bypasses the cache.
     const replayKey = `${message.from}:${message.negotiationId}:${message.type}:${encode(decode(message.signature))}`
     this.pruneSeen()
-    if (this.seen.has(replayKey)) throw new NetworkError('BINDING_REJECTED', 'Signaling message was already imported')
+    if (this.seen.has(replayKey)) throw new DNError('BINDING_REJECTED', 'Signaling message was already imported')
     this.seen.set(replayKey, message.expiresAt)
     for (const handler of [...this.handlers]) {
-      if (signal?.aborted) throw new NetworkError('CANCELLED', 'Signaling import was cancelled')
+      if (signal?.aborted) throw new DNError('CANCELLED', 'Signaling import was cancelled')
       await handler(message)
     }
   }
 
-  private async sign(input: SignalingMessageInput): Promise<SignalingMessage> {
-    if (input.version !== undefined && input.version !== 1) throw new NetworkError('FRAME_INVALID', 'Unsupported signaling version')
+  private async sign(input: DNSignalingMessageInput): Promise<DNSignalingMessage> {
+    if (input.version !== undefined && input.version !== 1) throw new DNError('FRAME_INVALID', 'Unsupported signaling version')
     const localIdentity = this.requireIdentity()
     const localKey = this.requireKey()
     const unsigned = validateUnsigned({ ...input, from: localIdentity.id })
@@ -127,32 +127,32 @@ export class ManualSignalingExchange implements SignalingExchange {
     return { ...unsigned, publicKey, signature }
   }
 
-  private requireIdentity(): DeviceIdentity {
-    if (!this.localIdentity) throw new NetworkError('NOT_READY', 'Manual signaling identity is not configured')
+  private requireIdentity(): DNDeviceIdentity {
+    if (!this.localIdentity) throw new DNError('NOT_READY', 'Manual signaling identity is not configured')
     return this.localIdentity
   }
 
-  private requireKey(): IdentityKeyHolder {
-    if (!this.localKey) throw new NetworkError('NOT_READY', 'Manual signaling signer is not configured')
+  private requireKey(): DNIdentityKeyHolder {
+    if (!this.localKey) throw new DNError('NOT_READY', 'Manual signaling signer is not configured')
     return this.localKey
   }
 
-  private validate(value: unknown): SignalingMessage {
-    if (!value || typeof value !== 'object') throw new NetworkError('FRAME_INVALID', 'Signaling message must be an object')
+  private validate(value: unknown): DNSignalingMessage {
+    if (!value || typeof value !== 'object') throw new DNError('FRAME_INVALID', 'Signaling message must be an object')
     const record = value as Record<string, unknown>
     const unsigned = validateUnsigned(record)
-    if (typeof record.publicKey !== 'string' || typeof record.signature !== 'string') throw new NetworkError('FRAME_INVALID', 'Signaling identity proof is missing')
+    if (typeof record.publicKey !== 'string' || typeof record.signature !== 'string') throw new DNError('FRAME_INVALID', 'Signaling identity proof is missing')
     const publicKey = decode(record.publicKey)
-    if (publicKey.length !== 32 || deriveDeviceId(publicKey) !== unsigned.from) throw new NetworkError('IDENTITY_MISMATCH', 'Signaling identity does not match its public key')
+    if (publicKey.length !== 32 || deriveDeviceId(publicKey) !== unsigned.from) throw new DNError('IDENTITY_MISMATCH', 'Signaling identity does not match its public key')
     const signature = decode(record.signature)
-    if (signature.length !== 64) throw new NetworkError('IDENTITY_MISMATCH', 'Signaling signature is invalid')
+    if (signature.length !== 64) throw new DNError('IDENTITY_MISMATCH', 'Signaling signature is invalid')
     const expected = canonical({ ...unsigned, publicKey: record.publicKey })
-    if (!verifyEd25519(publicKey, Buffer.from(expected, 'utf8'), signature)) throw new NetworkError('IDENTITY_MISMATCH', 'Signaling signature verification failed')
+    if (!verifyEd25519(publicKey, Buffer.from(expected, 'utf8'), signature)) throw new DNError('IDENTITY_MISMATCH', 'Signaling signature verification failed')
     return { ...unsigned, publicKey: record.publicKey, signature: record.signature }
   }
 
   private assertSize(text: string): void {
-    if (Buffer.byteLength(text, 'utf8') > this.maxMessageBytes) throw new NetworkError('RESOURCE_LIMIT', 'Signaling message is too large')
+    if (Buffer.byteLength(text, 'utf8') > this.maxMessageBytes) throw new DNError('RESOURCE_LIMIT', 'Signaling message is too large')
   }
 
   private pruneSeen(): void {
@@ -161,18 +161,18 @@ export class ManualSignalingExchange implements SignalingExchange {
   }
 }
 
-function validateUnsigned(value: Record<string, unknown>): Omit<SignalingMessage, 'publicKey' | 'signature'> {
-  if (value.version !== undefined && value.version !== 1) throw new NetworkError('FRAME_INVALID', 'Unsupported signaling version')
-  if (typeof value.negotiationId !== 'string' || value.negotiationId.length === 0 || value.negotiationId.length > 128) throw new NetworkError('FRAME_INVALID', 'Invalid signaling negotiation id')
-  if (typeof value.from !== 'string' || !/^[0-9a-f]{64}$/.test(value.from)) throw new NetworkError('FRAME_INVALID', 'Invalid signaling sender')
-  if (typeof value.to !== 'string' || !/^[0-9a-f]{64}$/.test(value.to)) throw new NetworkError('FRAME_INVALID', 'Invalid signaling recipient')
-  if (value.type !== 'offer' && value.type !== 'answer' && value.type !== 'cancel') throw new NetworkError('FRAME_INVALID', 'Invalid signaling message type')
-  if (!isJsonValue(value.payload)) throw new NetworkError('FRAME_INVALID', 'Signaling payload must be JSON data')
-  if (typeof value.expiresAt !== 'number' || !Number.isSafeInteger(value.expiresAt) || value.expiresAt <= 0) throw new NetworkError('FRAME_INVALID', 'Invalid signaling expiry')
+function validateUnsigned(value: Record<string, unknown>): Omit<DNSignalingMessage, 'publicKey' | 'signature'> {
+  if (value.version !== undefined && value.version !== 1) throw new DNError('FRAME_INVALID', 'Unsupported signaling version')
+  if (typeof value.negotiationId !== 'string' || value.negotiationId.length === 0 || value.negotiationId.length > 128) throw new DNError('FRAME_INVALID', 'Invalid signaling negotiation id')
+  if (typeof value.from !== 'string' || !/^[0-9a-f]{64}$/.test(value.from)) throw new DNError('FRAME_INVALID', 'Invalid signaling sender')
+  if (typeof value.to !== 'string' || !/^[0-9a-f]{64}$/.test(value.to)) throw new DNError('FRAME_INVALID', 'Invalid signaling recipient')
+  if (value.type !== 'offer' && value.type !== 'answer' && value.type !== 'cancel') throw new DNError('FRAME_INVALID', 'Invalid signaling message type')
+  if (!isJsonValue(value.payload)) throw new DNError('FRAME_INVALID', 'Signaling payload must be JSON data')
+  if (typeof value.expiresAt !== 'number' || !Number.isSafeInteger(value.expiresAt) || value.expiresAt <= 0) throw new DNError('FRAME_INVALID', 'Invalid signaling expiry')
   return { version: 1, negotiationId: value.negotiationId, from: value.from, to: value.to, type: value.type, payload: value.payload, expiresAt: value.expiresAt }
 }
 
-function isJsonValue(value: unknown): value is SignalingJson {
+function isJsonValue(value: unknown): value is DNSignalingJson {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return true
   if (typeof value === 'number') return Number.isFinite(value)
   if (Array.isArray(value)) return value.every(isJsonValue)

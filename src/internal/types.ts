@@ -1,12 +1,12 @@
 import type * as C from '../contracts/index.js'
-import type { ManagedConnection } from './managed-connection.js'
-import type { IdentityService } from './identity.js'
-import type { DeviceDirectory } from './directory.js'
-import type { ProviderRegistry } from './providers.js'
-import type { TrustManager } from './trust.js'
-import type { ProtocolRegistry } from './protocol.js'
+import type { DNManagedConnection } from './managed-connection.js'
+import type { DNIdentityService } from './identity.js'
+import type { DNDeviceDirectory } from './directory.js'
+import type { DNProviderRegistry } from './providers.js'
+import type { DNTrustManager } from './trust.js'
+import type { DNProtocolRegistry } from './protocol.js'
 
-export type Emit = (event: C.NetworkEvent) => void
+export type Emit = (event: C.DNNetworkEvent) => void
 export type ProviderKind = 'discovery' | 'trust' | 'transport'
 export type ProviderStatus = 'registered' | 'starting' | 'ready' | 'stopping' | 'failed' | 'stopped'
 export type RuntimeStatus = 'created' | 'starting' | 'ready' | 'stopping' | 'stopped' | 'failed'
@@ -28,12 +28,12 @@ export interface ProviderEntry<P> {
   stopPromise?: Promise<void>
   changeDispose?: C.Dispose
 }
-export type TransportEntry = ProviderEntry<C.TransportProvider>
-export type TrustEntry = ProviderEntry<C.TrustProvider>
-export type DiscoveryEntry = ProviderEntry<C.DiscoveryProvider>
+export type TransportEntry = ProviderEntry<C.DNTransportProvider>
+export type TrustEntry = ProviderEntry<C.DNTrustProvider>
+export type DiscoveryEntry = ProviderEntry<C.DNDiscoveryProvider>
 export interface DiscoveryRecord {
   readonly source: ProviderRef
-  readonly advertisement: C.DeviceAdvertisement
+  readonly advertisement: C.DNDeviceAdvertisement
   readonly firstSeen: number
   readonly updatedAt: number
   /** Per-directory update counter. Orders announcements deterministically where wall-clock ties cannot. */
@@ -41,7 +41,7 @@ export interface DiscoveryRecord {
 }
 export interface EndpointCandidate {
   readonly deviceId: C.DeviceId
-  readonly endpoint: C.DeviceEndpoint
+  readonly endpoint: C.DNDeviceEndpoint
   readonly sources: readonly ProviderRef[]
 }
 export interface TrustScope {
@@ -51,7 +51,7 @@ export interface TrustScope {
   readonly group: string
 }
 export interface Authorization {
-  readonly peer: C.DeviceIdentity
+  readonly peer: C.DNDeviceIdentity
   readonly scope: TrustScope
   readonly revision: number // evaluation generation; check against current policy state
   readonly deviceRevision: number // device-specific policy generation
@@ -66,12 +66,12 @@ export interface NormalizedChannelOptions {
 }
 export interface ConnectionCandidate {
   readonly entry: TransportEntry
-  readonly endpoint: C.DeviceEndpoint
-  readonly binding: C.ConnectionBinding
+  readonly endpoint: C.DNDeviceEndpoint
+  readonly binding: C.DNConnectionBinding
 }
 export interface ConnectionExpectation {
   readonly deviceId: C.DeviceId
-  readonly binding: C.ConnectionBinding
+  readonly binding: C.DNConnectionBinding
 }
 export interface ChannelSlot {
   readonly id: string
@@ -81,17 +81,17 @@ export interface ChannelSlot {
   release(): void
 }
 export interface ChannelLease {
-  readonly connection: ManagedConnection
+  readonly connection: DNManagedConnection
   readonly slot: ChannelSlot
 }
 export interface ProtocolEntry {
   readonly protocol: C.ProtocolId
   readonly generation: number
-  readonly handler: C.ChannelHandler
+  readonly handler: C.DNChannelHandler
   readonly signal: AbortSignal
   readonly controller: AbortController
 }
-export interface DuplexChannelOptions {
+export interface DNManagedChannelOptions {
   readonly id: string
   readonly deviceId: C.DeviceId
   readonly connectionId: string
@@ -112,27 +112,27 @@ export interface DuplexChannelOptions {
   onClosed(reason: C.CloseInfo): void
 }
 export interface RegistryHooks {
-  acceptConnection(entry: TransportEntry, connection: C.TransportConnection): Promise<void>
+  acceptConnection(entry: TransportEntry, connection: C.DNTransportConnection): Promise<void>
   transportStopping(ref: ProviderRef): Promise<void>
   /** Mark affected grants stale synchronously; return promise for resulting cleanup. */
   trustChanged(deviceId?: C.DeviceId): Promise<void>
   emit: Emit
 }
 export interface ConnectionManagerOptions {
-  readonly identity: IdentityService
-  readonly directory: DeviceDirectory
-  readonly providers: ProviderRegistry
-  readonly trust: TrustManager
-  readonly protocols: ProtocolRegistry
-  readonly groups: Readonly<Record<string, C.GroupRoute>>
-  readonly limits: C.NetworkLimits
+  readonly identity: DNIdentityService
+  readonly directory: DNDeviceDirectory
+  readonly providers: DNProviderRegistry
+  readonly trust: DNTrustManager
+  readonly protocols: DNProtocolRegistry
+  readonly groups: Readonly<Record<string, C.DNGroupRoute>>
+  readonly limits: C.DNNetworkLimits
   readonly emit: Emit
   readonly signal: AbortSignal
 }
 
 /** An in-flight shared dial is owned by the manager, not one caller's signal. */
 export interface PendingDial {
-  readonly result: Promise<ManagedConnection>
+  readonly result: Promise<DNManagedConnection>
   readonly controller: AbortController
   readonly deadline: number
   waiters: number

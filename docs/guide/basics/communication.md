@@ -33,7 +33,7 @@ try {
 }
 ```
 
-代码假设已经装配并启动 Runtime，且双端明确授权。消息工具从公共入口导出；双方约定相同协议、分帧和 Codec。JSON 使用 jsonCodec，结构验证由业务负责。一个 Channel 只能有一个接收读取者；不要混合 raw read 与 MessageChannel receive。
+代码假设已经装配并启动 Runtime，且双端明确授权。消息工具从公共入口导出；双方约定相同协议、分帧和 Codec。JSON 使用 jsonCodec，结构验证由业务负责。一个 Channel 只能有一个接收读取者；不要混合 raw read 与 DNMessageChannel receive。
 
 ## 发送原始二进制
 

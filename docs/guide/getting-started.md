@@ -21,7 +21,7 @@ npm run build
 
 每个设备运行独立 Runtime，使用不同的持久身份、数据目录与网络监听端口。首次联调可以在同一台电脑上使用 TCP loopback，不需要账户平台、STUN、TURN 或中继。
 
-宿主使用 createDeviceNetwork 创建 Runtime，装配内置 ManualDiscovery、LocalTrust 和 TCP，随后调用 start。LocalTrust 需先初始化。装配参数及公开 API 见 [创建设备](basics/devices.md)。
+宿主使用 createDeviceNetwork 创建 Runtime，装配内置 DNManualDiscovery、DNLocalTrust 和 TCP，随后调用 start。DNLocalTrust 需先初始化。装配参数及公开 API 见 [创建设备](basics/devices.md)。
 
 双方交换公开设备描述，核对完整 DeviceId 后添加并信任对方。发现不等于信任；本机信任也不代表对端已经授权。
 

@@ -1,24 +1,24 @@
 import type * as C from '../contracts/index.js'
-import { NetworkError } from '../errors.js'
+import { DNError } from '../errors.js'
 import type { RuntimeStatus } from './types.js'
-import { IdentityService } from './identity.js'
-import { DeviceDirectory } from './directory.js'
-import { ProviderRegistry } from './providers.js'
-import { TrustManager } from './trust.js'
-import { ProtocolRegistry } from './protocol.js'
-import { ConnectionManager } from './connection.js'
+import { DNIdentityService } from './identity.js'
+import { DNDeviceDirectory } from './directory.js'
+import { DNProviderRegistry } from './providers.js'
+import { DNTrustManager } from './trust.js'
+import { DNProtocolRegistry } from './protocol.js'
+import { DNConnectionManager } from './connection.js'
 
-export class NetworkRuntime implements C.DeviceNetworkRuntime {
-  private readonly options: C.CoreOptions
-  private readonly limits: C.NetworkLimits
+export class DNRuntimeImpl implements C.DNRuntime {
+  private readonly options: C.DNCoreOptions
+  private readonly limits: C.DNNetworkLimits
   private readonly controller = new AbortController()
-  private readonly listeners = new Set<(event: C.NetworkEvent) => void>()
-  private readonly identity: IdentityService
-  private readonly directory: DeviceDirectory
-  private readonly providers: ProviderRegistry
-  private readonly trustManager: TrustManager
-  private readonly protocols: ProtocolRegistry
-  private readonly connections: ConnectionManager
+  private readonly listeners = new Set<(event: C.DNNetworkEvent) => void>()
+  private readonly identity: DNIdentityService
+  private readonly directory: DNDeviceDirectory
+  private readonly providers: DNProviderRegistry
+  private readonly trustManager: DNTrustManager
+  private readonly protocols: DNProtocolRegistry
+  private readonly connections: DNConnectionManager
   private readonly disposeLocalEndpointEvents: C.Dispose
   private _status: RuntimeStatus = 'created'
   private startTask: Promise<void> | undefined
@@ -27,23 +27,23 @@ export class NetworkRuntime implements C.DeviceNetworkRuntime {
   private resolveReady!: () => void
   private rejectReady!: (error: Error) => void
   readonly ready: Promise<void>
-  readonly api: C.DeviceNetwork
+  readonly api: C.DNDeviceNetwork
 
-  constructor(options: C.CoreOptions, limits: C.NetworkLimits) {
+  constructor(options: C.DNCoreOptions, limits: C.DNNetworkLimits) {
     this.options = options
     this.limits = limits
     this.ready = new Promise<void>((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject })
     this.ready.catch(() => {})
-    const emit = (event: C.NetworkEvent) => this.emit(event)
-    this.identity = new IdentityService(options.identityStore)
-    this.directory = new DeviceDirectory(this.identity, limits, emit)
-    this.providers = new ProviderRegistry(this.identity, this.directory, limits)
+    const emit = (event: C.DNNetworkEvent) => this.emit(event)
+    this.identity = new DNIdentityService(options.identityStore)
+    this.directory = new DNDeviceDirectory(this.identity, limits, emit)
+    this.providers = new DNProviderRegistry(this.identity, this.directory, limits)
     this.disposeLocalEndpointEvents = this.providers.onLocalEndpointsChanged(() => {
       this.emit({ type: 'local-endpoints-updated', endpoints: this.providers.getLocalEndpoints() })
     })
-    this.trustManager = new TrustManager(this.providers, this.directory, limits, emit)
-    this.protocols = new ProtocolRegistry(limits)
-    this.connections = new ConnectionManager({
+    this.trustManager = new DNTrustManager(this.providers, this.directory, limits, emit)
+    this.protocols = new DNProtocolRegistry(limits)
+    this.connections = new DNConnectionManager({
       identity: this.identity,
       directory: this.directory,
       providers: this.providers,
@@ -57,12 +57,12 @@ export class NetworkRuntime implements C.DeviceNetworkRuntime {
     this.api = this.createFacade()
   }
 
-  get localIdentity(): C.DeviceIdentity { return this.identity.getIdentity() }
+  get localIdentity(): C.DNDeviceIdentity { return this.identity.getIdentity() }
   get status(): RuntimeStatus { return this._status }
   async start(): Promise<void> {
     if (this._status === 'ready') return
     if (this._status === 'starting') return this.startTask!
-    if (this._status === 'stopping' || this._status === 'stopped' || this._status === 'failed') throw new NetworkError('NETWORK_STOPPED', 'Network runtime cannot be started again')
+    if (this._status === 'stopping' || this._status === 'stopped' || this._status === 'failed') throw new DNError('NETWORK_STOPPED', 'Network runtime cannot be started again')
     this._status = 'starting'
     const task = this.startInternal()
     this.startTask = task
@@ -116,16 +116,16 @@ export class NetworkRuntime implements C.DeviceNetworkRuntime {
     this.directory.dispose()
     this.disposeLocalEndpointEvents()
     this.identity.dispose()
-    this.rejectReady(new NetworkError('NETWORK_STOPPED', 'Network runtime stopped before becoming ready'))
+    this.rejectReady(new DNError('NETWORK_STOPPED', 'Network runtime stopped before becoming ready'))
     this._status = 'stopped'
     if (errors.length > 0) throw errors[0]
   }
   private assertStarting(): void {
-    if (this._status !== 'starting') throw new NetworkError('NETWORK_STOPPED', 'Network runtime stopped during startup')
+    if (this._status !== 'starting') throw new DNError('NETWORK_STOPPED', 'Network runtime stopped during startup')
   }
-  listDevices(): readonly C.Device[] { this.assertReady(); this.directory.expire(Date.now()); return this.directory.list() }
-  getDevice(id: C.DeviceId): C.Device | undefined { this.assertReady(); this.directory.expire(Date.now()); return this.directory.get(id) }
-  getDeviceState(id: C.DeviceId): C.DeviceState {
+  listDevices(): readonly C.DNDevice[] { this.assertReady(); this.directory.expire(Date.now()); return this.directory.list() }
+  getDevice(id: C.DeviceId): C.DNDevice | undefined { this.assertReady(); this.directory.expire(Date.now()); return this.directory.get(id) }
+  getDeviceState(id: C.DeviceId): C.DNDeviceState {
     this.assertReady()
     this.directory.expire(Date.now())
     const connection = this.connections.getDeviceStatus(id)
@@ -140,46 +140,46 @@ export class NetworkRuntime implements C.DeviceNetworkRuntime {
       ...(this.directory.getPresence(id) ? { presence: this.directory.getPresence(id) } : {}),
     }
   }
-  getLocalEndpoints(): readonly C.DeviceEndpoint[] { this.assertReady(); return this.providers.getLocalEndpoints() }
-  getConnections(id?: C.DeviceId): readonly C.ConnectionInfo[] { this.assertReady(); return this.connections.getConnections(id) }
-  getChannels(id?: C.DeviceId): readonly C.ChannelInfo[] { this.assertReady(); return this.connections.getChannels(id) }
-  openChannel(id: C.DeviceId, protocol: C.ProtocolId, options?: C.ChannelOptions): Promise<C.Channel> { this.assertReady(); this.directory.expire(Date.now()); return this.connections.openChannel(id, protocol, options) }
-  handle(protocol: C.ProtocolId, handler: C.ChannelHandler): C.Dispose { return this.protocols.register(protocol, handler) }
-  registerDiscovery(provider: C.DiscoveryProvider): C.ProviderRegistration { return this.providers.registerDiscovery(provider) }
-  registerTrust(provider: C.TrustProvider): C.ProviderRegistration { return this.providers.registerTrust(provider) }
-  registerTransport(provider: C.TransportProvider): C.ProviderRegistration { return this.providers.registerTransport(provider) }
-  subscribe(listener: (event: C.NetworkEvent) => void): C.Dispose {
+  getLocalEndpoints(): readonly C.DNDeviceEndpoint[] { this.assertReady(); return this.providers.getLocalEndpoints() }
+  getConnections(id?: C.DeviceId): readonly C.DNConnectionInfo[] { this.assertReady(); return this.connections.getConnections(id) }
+  getChannels(id?: C.DeviceId): readonly C.DNChannelInfo[] { this.assertReady(); return this.connections.getChannels(id) }
+  openChannel(id: C.DeviceId, protocol: C.ProtocolId, options?: C.DNChannelOptions): Promise<C.DNChannel> { this.assertReady(); this.directory.expire(Date.now()); return this.connections.openChannel(id, protocol, options) }
+  handle(protocol: C.ProtocolId, handler: C.DNChannelHandler): C.Dispose { return this.protocols.register(protocol, handler) }
+  registerDiscovery(provider: C.DNDiscoveryProvider): C.DNProviderRegistration { return this.providers.registerDiscovery(provider) }
+  registerTrust(provider: C.DNTrustProvider): C.DNProviderRegistration { return this.providers.registerTrust(provider) }
+  registerTransport(provider: C.DNTransportProvider): C.DNProviderRegistration { return this.providers.registerTransport(provider) }
+  subscribe(listener: (event: C.DNNetworkEvent) => void): C.Dispose {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
   }
-  connect(id: C.DeviceId, options?: C.ConnectOptions): Promise<C.ConnectionInfo> { this.assertReady(); this.directory.expire(Date.now()); return this.connections.connect(id, options) }
+  connect(id: C.DeviceId, options?: C.DNConnectOptions): Promise<C.DNConnectionInfo> { this.assertReady(); this.directory.expire(Date.now()); return this.connections.connect(id, options) }
   disconnect(id: C.DeviceId): Promise<void> { this.assertReady(); return this.connections.disconnect(id) }
   revalidateTrust(id?: C.DeviceId): Promise<void> { this.assertReady(); return this.connections.revalidate(id) }
-  addDevice(device: C.DeviceAdvertisement): void {
+  addDevice(device: C.DNDeviceAdvertisement): void {
     this.assertReady()
     const manual = this.options.manualDiscovery
-    if (!manual || !this.providers.isRegistered('discovery', manual)) throw new NetworkError('PROVIDER_UNAVAILABLE', 'Configured manual discovery provider is not registered')
+    if (!manual || !this.providers.isRegistered('discovery', manual)) throw new DNError('PROVIDER_UNAVAILABLE', 'Configured manual discovery provider is not registered')
     manual.add(device)
   }
   removeDevice(id: C.DeviceId): void {
     this.assertReady()
     const manual = this.options.manualDiscovery
-    if (!manual || !this.providers.isRegistered('discovery', manual)) throw new NetworkError('PROVIDER_UNAVAILABLE', 'Configured manual discovery provider is not registered')
+    if (!manual || !this.providers.isRegistered('discovery', manual)) throw new DNError('PROVIDER_UNAVAILABLE', 'Configured manual discovery provider is not registered')
     manual.remove(id)
   }
   trust(id: C.DeviceId, publicKey?: Uint8Array): Promise<void> {
     this.assertReady()
     const local = this.options.localTrust
-    if (!local || !this.providers.isRegistered('trust', local)) return Promise.reject(new NetworkError('PROVIDER_UNAVAILABLE', 'Configured local trust provider is not registered'))
+    if (!local || !this.providers.isRegistered('trust', local)) return Promise.reject(new DNError('PROVIDER_UNAVAILABLE', 'Configured local trust provider is not registered'))
     return local.trust(id, publicKey).then(() => this.revalidateTrust(id))
   }
   revokeTrust(id: C.DeviceId): Promise<void> {
     this.assertReady()
     const local = this.options.localTrust
-    if (!local || !this.providers.isRegistered('trust', local)) return Promise.reject(new NetworkError('PROVIDER_UNAVAILABLE', 'Configured local trust provider is not registered'))
+    if (!local || !this.providers.isRegistered('trust', local)) return Promise.reject(new DNError('PROVIDER_UNAVAILABLE', 'Configured local trust provider is not registered'))
     return local.revoke(id).then(() => this.revalidateTrust(id))
   }
-  private createFacade(): C.DeviceNetwork {
+  private createFacade(): C.DNDeviceNetwork {
     const runtime = this
     return {
       get ready() { return runtime.ready },
@@ -199,9 +199,9 @@ export class NetworkRuntime implements C.DeviceNetworkRuntime {
     }
   }
   private assertReady(): void {
-    if (this._status !== 'ready') throw new NetworkError(this._status === 'stopped' ? 'NETWORK_STOPPED' : 'NOT_READY', 'Network runtime is not ready')
+    if (this._status !== 'ready') throw new DNError(this._status === 'stopped' ? 'NETWORK_STOPPED' : 'NOT_READY', 'Network runtime is not ready')
   }
-  private emit(event: C.NetworkEvent): void {
+  private emit(event: C.DNNetworkEvent): void {
     for (const listener of [...this.listeners]) {
       try { listener(event) } catch { /* event observers are isolated */ }
     }

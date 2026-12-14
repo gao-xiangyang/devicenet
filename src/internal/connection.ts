@@ -1,15 +1,15 @@
 import type * as C from '../contracts/index.js'
-import { NetworkError } from '../errors.js'
+import { DNError } from '../errors.js'
 import type { ProviderRef, TransportEntry, NormalizedChannelOptions, ConnectionCandidate, ConnectionExpectation, ChannelLease, ConnectionManagerOptions, PendingDial } from './types.js'
-import { ManagedConnection } from './managed-connection.js'
-import { DuplexChannel } from './channel.js'
+import { DNManagedConnection } from './managed-connection.js'
+import { DNManagedChannel } from './channel.js'
 
-export class ConnectionManager {
+export class DNConnectionManager {
   private readonly options: ConnectionManagerOptions
-  private readonly connections = new Map<string, ManagedConnection>()
+  private readonly connections = new Map<string, DNManagedConnection>()
   private readonly pendingDials = new Map<string, PendingDial>()
   private readonly refreshTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  private readonly deviceFailures = new Map<C.DeviceId, C.NetworkErrorCode>()
+  private readonly deviceFailures = new Map<C.DeviceId, C.DNErrorCode>()
   private pendingAdmissions = 0
   private pendingWriteBytes = 0
   private pendingReadBytes = 0
@@ -17,21 +17,21 @@ export class ConnectionManager {
   private activeDials = 0
   private readonly pendingConnections = new Map<C.DeviceId, number>()
   private readonly pendingGroups = new Map<string, number>()
-  private readonly carrierAdmissions = new Map<string, { carrier: C.TransportConnection; result: Promise<ManagedConnection> }>()
-  private readonly pendingManagedConnections = new Set<ManagedConnection>()
+  private readonly carrierAdmissions = new Map<string, { carrier: C.DNTransportConnection; result: Promise<DNManagedConnection> }>()
+  private readonly pendingManagedConnections = new Set<DNManagedConnection>()
   private stopped = false
 
   constructor(options: ConnectionManagerOptions) { this.options = options }
 
-  async openChannel(id: C.DeviceId, protocol: C.ProtocolId, options?: C.ChannelOptions): Promise<C.Channel> {
+  async openChannel(id: C.DeviceId, protocol: C.ProtocolId, options?: C.DNChannelOptions): Promise<C.DNChannel> {
     this.assertRunning()
     const normalized = this.normalize(options)
     const lease = await this.acquireForChannel(id, normalized)
     try {
-      const byteChannel = await this.withTimeout(lease.connection.carrier.openStream(protocol, { signal: normalized.signal, timeoutMs: this.options.limits.openStreamTimeoutMs }), normalized.deadline, normalized.signal, (late) => late.destroy())
+      const byteChannel = await this.withTimeout(lease.connection.carrier.openChannel(protocol, { signal: normalized.signal, timeoutMs: this.options.limits.openChannelTimeoutMs }), normalized.deadline, normalized.signal, (late) => late.destroy())
       if (lease.connection.state === 'closed' || !this.options.trust.isCurrent(lease.connection.authorization!) || normalized.signal?.aborted) {
         byteChannel.destroy()
-        throw new NetworkError(normalized.signal?.aborted ? 'CANCELLED' : lease.connection.state === 'closed' ? 'CONNECTION_LOST' : 'TRUST_EXPIRED', 'Channel owner is no longer active')
+        throw new DNError(normalized.signal?.aborted ? 'CANCELLED' : lease.connection.state === 'closed' ? 'CONNECTION_LOST' : 'TRUST_EXPIRED', 'DNChannel owner is no longer active')
       }
       const channel = this.wrapChannel(lease, byteChannel, protocol, normalized.signal)
       lease.connection.attach(lease.slot, channel)
@@ -44,17 +44,17 @@ export class ConnectionManager {
     }
   }
 
-  async connect(id: C.DeviceId, options?: C.ConnectOptions): Promise<C.ConnectionInfo> {
+  async connect(id: C.DeviceId, options?: C.DNConnectOptions): Promise<C.DNConnectionInfo> {
     this.assertRunning()
     const normalized = this.normalize(options)
     const connection = await this.acquireSharedConnection(id, normalized)
     return connection.snapshot()
   }
 
-  async accept(entry: TransportEntry, carrier: C.TransportConnection): Promise<void> {
+  async accept(entry: TransportEntry, carrier: C.DNTransportConnection): Promise<void> {
     this.assertRunning()
     if (this.pendingAdmissions >= this.options.limits.maxPendingAdmissions) {
-      throw new NetworkError('RESOURCE_LIMIT', 'Pending admission limit exceeded')
+      throw new DNError('RESOURCE_LIMIT', 'Pending admission limit exceeded')
     }
     this.pendingAdmissions += 1
     try {
@@ -69,7 +69,7 @@ export class ConnectionManager {
       if (key.startsWith(`${id}|`)) pending.controller.abort()
     }
     for (const connection of [...this.pendingManagedConnections]) {
-      if (connection.peer.id === id) connection.abort(new NetworkError('CANCELLED', 'Connection was disconnected'))
+      if (connection.peer.id === id) connection.abort(new DNError('CANCELLED', 'Connection was disconnected'))
     }
     await Promise.all([...this.connections.values()].filter((connection) => connection.peer.id === id).map((connection) => connection.close()))
   }
@@ -99,13 +99,13 @@ export class ConnectionManager {
     }))
   }
 
-  getConnections(deviceId?: C.DeviceId): readonly C.ConnectionInfo[] {
+  getConnections(deviceId?: C.DeviceId): readonly C.DNConnectionInfo[] {
     return [...this.connections.values()].filter((connection) => deviceId === undefined || connection.peer.id === deviceId).map((connection) => connection.snapshot())
   }
-  getChannels(deviceId?: C.DeviceId): readonly C.ChannelInfo[] {
+  getChannels(deviceId?: C.DeviceId): readonly C.DNChannelInfo[] {
     return [...this.connections.values()].filter((connection) => deviceId === undefined || connection.peer.id === deviceId).flatMap((connection) => connection.listChannels())
   }
-  getDeviceStatus(id: C.DeviceId): Pick<C.DeviceState, 'connection' | 'lastError'> {
+  getDeviceStatus(id: C.DeviceId): Pick<C.DNDeviceState, 'connection' | 'lastError'> {
     const current = [...this.connections.values()].some((connection) => connection.peer.id === id && connection.state === 'connected')
     if (current) return { connection: 'connected' }
     if ([...this.connections.values()].some((connection) => connection.peer.id === id && connection.state === 'pending')) return { connection: 'connecting' }
@@ -123,11 +123,11 @@ export class ConnectionManager {
     this.connections.clear()
   }
 
-  private normalize(options: C.ChannelOptions = {}): NormalizedChannelOptions {
+  private normalize(options: C.DNChannelOptions = {}): NormalizedChannelOptions {
     const group = options.group ?? 'default'
     if (group.length === 0 || group.length > this.options.limits.maxGroupLength) throw new TypeError('Invalid channel group')
     const policy = options.connection ?? 'auto'
-    const timeoutMs = options.timeoutMs ?? this.options.limits.openStreamTimeoutMs
+    const timeoutMs = options.timeoutMs ?? this.options.limits.openChannelTimeoutMs
     return { policy, group, transport: options.transport, signal: options.signal, deadline: Date.now() + timeoutMs }
   }
 
@@ -148,12 +148,12 @@ export class ConnectionManager {
     return candidates
   }
 
-  private findReusable(id: C.DeviceId, options: NormalizedChannelOptions): ManagedConnection | undefined {
+  private findReusable(id: C.DeviceId, options: NormalizedChannelOptions): DNManagedConnection | undefined {
     if (options.policy === 'dedicated') return undefined
     return this.findReusableConnection(id, options, true)
   }
 
-  private findReusableConnection(id: C.DeviceId, options: NormalizedChannelOptions, requireChannel: boolean): ManagedConnection | undefined {
+  private findReusableConnection(id: C.DeviceId, options: NormalizedChannelOptions, requireChannel: boolean): DNManagedConnection | undefined {
     const route = this.options.groups[options.group]
     const order = new Map((route?.transportOrder ?? []).map((name, index) => [name, index]))
     return [...this.connections.values()]
@@ -173,12 +173,12 @@ export class ConnectionManager {
     const candidates = this.selectCandidates(id, options)
     const hasMultiplex = candidates.some((candidate) => candidate.entry.provider.capabilities.multiplex)
     const hasDedicated = candidates.some((candidate) => candidate.entry.provider.capabilities.dedicated)
-    let connection: ManagedConnection
+    let connection: DNManagedConnection
     if (options.policy === 'shared') {
-      if (!hasMultiplex) throw new NetworkError('CONNECTION_POLICY_UNSUPPORTED', 'No multiplex transport supports shared connections')
+      if (!hasMultiplex) throw new DNError('CONNECTION_POLICY_UNSUPPORTED', 'No multiplex transport supports shared connections')
       connection = await this.acquireSharedConnection(id, options, true)
     } else if (options.policy === 'dedicated') {
-      if (!hasDedicated) throw new NetworkError('CONNECTION_POLICY_UNSUPPORTED', 'No transport supports dedicated connections')
+      if (!hasDedicated) throw new DNError('CONNECTION_POLICY_UNSUPPORTED', 'No transport supports dedicated connections')
       connection = await this.dialCandidates(id, options, 'dedicated')
     } else {
       connection = await this.acquireAutomaticConnection(id, options, candidates, hasMultiplex, hasDedicated)
@@ -191,8 +191,8 @@ export class ConnectionManager {
     }
   }
 
-  private async acquireAutomaticConnection(id: C.DeviceId, options: NormalizedChannelOptions, candidates: readonly ConnectionCandidate[], hasMultiplex: boolean, hasDedicated: boolean): Promise<ManagedConnection> {
-    if (!hasMultiplex && !hasDedicated) throw new NetworkError('CONNECTION_POLICY_UNSUPPORTED', 'No transport supports a usable connection policy')
+  private async acquireAutomaticConnection(id: C.DeviceId, options: NormalizedChannelOptions, candidates: readonly ConnectionCandidate[], hasMultiplex: boolean, hasDedicated: boolean): Promise<DNManagedConnection> {
+    if (!hasMultiplex && !hasDedicated) throw new DNError('CONNECTION_POLICY_UNSUPPORTED', 'No transport supports a usable connection policy')
     let lastError: Error | undefined
     const attempted = new Set<string>()
     for (const candidate of candidates) {
@@ -215,10 +215,10 @@ export class ConnectionManager {
         if (!this.isTransientDialError(lastError)) throw lastError
       }
     }
-    throw lastError ?? new NetworkError('CONNECTION_FAILED', 'All connection candidates failed')
+    throw lastError ?? new DNError('CONNECTION_FAILED', 'All connection candidates failed')
   }
 
-  private async acquireSharedConnection(id: C.DeviceId, options: NormalizedChannelOptions, requireChannel = false): Promise<ManagedConnection> {
+  private async acquireSharedConnection(id: C.DeviceId, options: NormalizedChannelOptions, requireChannel = false): Promise<DNManagedConnection> {
     const reusable = this.findReusableConnection(id, options, requireChannel)
     if (reusable) return reusable
     const key = `${id}|${options.group}|${options.transport ?? ''}`
@@ -252,28 +252,28 @@ export class ConnectionManager {
     if (pending.waiters === 0) pending.controller.abort()
   }
 
-  private async dialCandidates(id: C.DeviceId, options: NormalizedChannelOptions, usage: C.ConnectionUsage, signal?: AbortSignal): Promise<ManagedConnection> {
+  private async dialCandidates(id: C.DeviceId, options: NormalizedChannelOptions, usage: C.ConnectionUsage, signal?: AbortSignal): Promise<DNManagedConnection> {
     const candidates = this.selectCandidates(id, { ...options, policy: usage === 'dedicated' ? 'dedicated' : 'shared' }).filter((candidate) => usage === 'dedicated' ? candidate.entry.provider.capabilities.dedicated : candidate.entry.provider.capabilities.multiplex)
-    if (candidates.length === 0) throw new NetworkError('CONNECTION_POLICY_UNSUPPORTED', `No transport supports ${usage} connections`)
-    let lastError: Error = new NetworkError('CONNECTION_FAILED', 'All connection candidates failed')
+    if (candidates.length === 0) throw new DNError('CONNECTION_POLICY_UNSUPPORTED', `No transport supports ${usage} connections`)
+    let lastError: Error = new DNError('CONNECTION_FAILED', 'All connection candidates failed')
     for (const candidate of candidates) {
       try {
         return await this.dialCandidate({ ...candidate, binding: { ...candidate.binding, usage } }, id, signal ?? options.signal ?? this.options.signal, options.deadline)
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error))
-        this.deviceFailures.set(id, lastError instanceof NetworkError ? lastError.code : 'CONNECTION_FAILED')
+        this.deviceFailures.set(id, lastError instanceof DNError ? lastError.code : 'CONNECTION_FAILED')
         this.options.emit({
           type: 'connection-failed',
           deviceId: id,
           endpoint: candidate.endpoint,
           error: {
-            code: lastError instanceof NetworkError ? lastError.code : 'CONNECTION_FAILED',
+            code: lastError instanceof DNError ? lastError.code : 'CONNECTION_FAILED',
             message: lastError.message,
           },
           retryable: this.isTransientDialError(lastError),
         })
         if (signal?.aborted || options.signal?.aborted || this.options.signal.aborted) {
-          throw new NetworkError('CANCELLED', 'Dial was cancelled', { cause: error })
+          throw new DNError('CANCELLED', 'Dial was cancelled', { cause: error })
         }
         if (!this.isTransientDialError(lastError)) throw lastError
       }
@@ -281,8 +281,8 @@ export class ConnectionManager {
     throw lastError
   }
 
-  private async dialCandidate(candidate: ConnectionCandidate, id: C.DeviceId, signal: AbortSignal, deadline: number): Promise<ManagedConnection> {
-    if (this.activeDials >= this.options.limits.maxConcurrentDials) throw new NetworkError('RESOURCE_LIMIT', 'Concurrent dial limit exceeded')
+  private async dialCandidate(candidate: ConnectionCandidate, id: C.DeviceId, signal: AbortSignal, deadline: number): Promise<DNManagedConnection> {
+    if (this.activeDials >= this.options.limits.maxConcurrentDials) throw new DNError('RESOURCE_LIMIT', 'Concurrent dial limit exceeded')
     this.activeDials += 1
     const remaining = Math.min(this.options.limits.dialTimeoutMs, Math.max(1, deadline - Date.now()))
     try {
@@ -296,7 +296,7 @@ export class ConnectionManager {
       const carrier = await this.withTimeout(dialPromise, Date.now() + remaining, signal, (late) => late.abort(new Error('Dial completed after timeout')))
       if (this.stopped || this.options.signal.aborted || signal.aborted || !this.options.providers.isCurrent(candidate.entry.ref)) {
         carrier.abort(new Error('Transport provider is no longer active'))
-        throw new NetworkError(signal.aborted ? 'CANCELLED' : 'PROVIDER_UNAVAILABLE', 'Dial completed after its owner stopped')
+        throw new DNError(signal.aborted ? 'CANCELLED' : 'PROVIDER_UNAVAILABLE', 'Dial completed after its owner stopped')
       }
       return await this.admit(candidate.entry, carrier, 'outbound', signal, { deviceId: id, binding: candidate.binding })
     } finally {
@@ -304,13 +304,13 @@ export class ConnectionManager {
     }
   }
 
-  private async admit(entry: TransportEntry, carrier: C.TransportConnection, direction: C.Direction, signal: AbortSignal, expected?: ConnectionExpectation): Promise<ManagedConnection> {
+  private async admit(entry: TransportEntry, carrier: C.DNTransportConnection, direction: C.Direction, signal: AbortSignal, expected?: ConnectionExpectation): Promise<DNManagedConnection> {
     const key = `${entry.ref.kind}:${entry.ref.name}:${entry.ref.generation}:${carrier.id}`
     const existing = this.carrierAdmissions.get(key)
     if (existing) {
       if (existing.carrier !== carrier) {
         carrier.abort(new Error('Transport connection id is already in use'))
-        throw new NetworkError('CONNECTION_FAILED', 'Transport connection id is already in use')
+        throw new DNError('CONNECTION_FAILED', 'Transport connection id is already in use')
       }
       return existing.result
     }
@@ -328,46 +328,46 @@ export class ConnectionManager {
     }
   }
 
-  private async admitCarrier(entry: TransportEntry, carrier: C.TransportConnection, direction: C.Direction, signal: AbortSignal, expected?: ConnectionExpectation): Promise<ManagedConnection> {
+  private async admitCarrier(entry: TransportEntry, carrier: C.DNTransportConnection, direction: C.Direction, signal: AbortSignal, expected?: ConnectionExpectation): Promise<DNManagedConnection> {
     if (!this.options.providers.isCurrent(entry.ref)) {
-      throw new NetworkError('PROVIDER_UNAVAILABLE', 'Transport provider is no longer active')
+      throw new DNError('PROVIDER_UNAVAILABLE', 'Transport provider is no longer active')
     }
     try {
       this.options.identity.validateIdentity(carrier.remoteIdentity)
     } catch (error) {
-      const failure = error instanceof NetworkError && error.code === 'IDENTITY_MISMATCH'
+      const failure = error instanceof DNError && error.code === 'IDENTITY_MISMATCH'
         ? error
-        : new NetworkError('IDENTITY_MISMATCH', 'Authenticated identity is invalid', { cause: error })
+        : new DNError('IDENTITY_MISMATCH', 'Authenticated identity is invalid', { cause: error })
       throw failure
     }
     try {
       this.validateBinding(carrier.binding)
-      if (carrier.binding.usage === 'shared' && !carrier.capabilities.multiplex) throw new NetworkError('CONNECTION_POLICY_UNSUPPORTED', 'Carrier does not support shared connections')
-      if (carrier.binding.usage === 'dedicated' && !carrier.capabilities.dedicated) throw new NetworkError('CONNECTION_POLICY_UNSUPPORTED', 'Carrier does not support dedicated connections')
+      if (carrier.binding.usage === 'shared' && !carrier.capabilities.multiplex) throw new DNError('CONNECTION_POLICY_UNSUPPORTED', 'Carrier does not support shared connections')
+      if (carrier.binding.usage === 'dedicated' && !carrier.capabilities.dedicated) throw new DNError('CONNECTION_POLICY_UNSUPPORTED', 'Carrier does not support dedicated connections')
       const route = this.options.groups[carrier.binding.group]
-      if (route?.transports && !route.transports.includes(entry.ref.name)) throw new NetworkError('BINDING_REJECTED', 'Connection transport is not allowed for this group')
+      if (route?.transports && !route.transports.includes(entry.ref.name)) throw new DNError('BINDING_REJECTED', 'Connection transport is not allowed for this group')
     } catch (error) {
       throw error
     }
     if (this.connections.size + this.pendingConnectionCount() >= this.options.limits.maxConnections) {
-      throw new NetworkError('RESOURCE_LIMIT', 'Connection limit exceeded')
+      throw new DNError('RESOURCE_LIMIT', 'Connection limit exceeded')
     }
     const pendingForDevice = this.pendingConnections.get(carrier.remoteIdentity.id) ?? 0
     const currentForDevice = [...this.connections.values()].filter((connection) => connection.peer.id === carrier.remoteIdentity.id && connection.state !== 'closed').length
     if (currentForDevice + pendingForDevice >= this.options.limits.maxConnectionsPerDevice) {
-      throw new NetworkError('RESOURCE_LIMIT', 'Per-device connection limit exceeded')
+      throw new DNError('RESOURCE_LIMIT', 'Per-device connection limit exceeded')
     }
     const groupKey = `${carrier.remoteIdentity.id}:${carrier.binding.group}`
     const currentGroups = new Set([...this.connections.values()].filter((connection) => connection.peer.id === carrier.remoteIdentity.id).map((connection) => connection.binding.group))
     const pendingGroups = this.pendingGroupNames(carrier.remoteIdentity.id)
     const knownGroups = new Set([...currentGroups, ...pendingGroups])
     if (!knownGroups.has(carrier.binding.group) && knownGroups.size >= this.options.limits.maxGroupsPerDevice) {
-      throw new NetworkError('RESOURCE_LIMIT', 'Per-device group limit exceeded')
+      throw new DNError('RESOURCE_LIMIT', 'Per-device group limit exceeded')
     }
     if (expected) {
       try {
         this.options.identity.assertExpected(carrier.remoteIdentity, expected.deviceId, this.options.directory.get(expected.deviceId)?.publicKey)
-        if (carrier.binding.group !== expected.binding.group || carrier.binding.usage !== expected.binding.usage) throw new NetworkError('BINDING_REJECTED', 'Connection binding does not match the request')
+        if (carrier.binding.group !== expected.binding.group || carrier.binding.usage !== expected.binding.usage) throw new DNError('BINDING_REJECTED', 'Connection binding does not match the request')
       } catch (error) {
         carrier.abort(error instanceof Error ? error : new Error(String(error)))
         throw error
@@ -375,9 +375,9 @@ export class ConnectionManager {
     }
     this.pendingConnections.set(carrier.remoteIdentity.id, pendingForDevice + 1)
     this.pendingGroups.set(groupKey, (this.pendingGroups.get(groupKey) ?? 0) + 1)
-    const connection = new ManagedConnection(`${entry.ref.name}:${Date.now()}:${Math.random().toString(36).slice(2)}`, entry, carrier, direction, this.options.limits, () => this.reserveChannelBudget())
+    const connection = new DNManagedConnection(`${entry.ref.name}:${Date.now()}:${Math.random().toString(36).slice(2)}`, entry, carrier, direction, this.options.limits, () => this.reserveChannelBudget())
     this.pendingManagedConnections.add(connection)
-    const removeHandler = carrier.onStream((request) => this.openInbound(connection, request))
+    const removeHandler = carrier.onChannel((request) => this.openInbound(connection, request))
     void connection.closed.then((reason) => {
       removeHandler()
       this.onConnectionClosed(connection, reason)
@@ -390,12 +390,12 @@ export class ConnectionManager {
         group: connection.binding.group,
       }, direction === 'inbound' ? connection.signal : signal)
       if (this.stopped || this.options.signal.aborted || signal.aborted || connection.signal.aborted) {
-        const failure = new NetworkError('CANCELLED', 'Connection admission was cancelled')
+        const failure = new DNError('CANCELLED', 'Connection admission was cancelled')
         this.finishAdmission(connection, failure, direction)
         throw failure
       }
       if (!this.options.providers.isCurrent(entry.ref)) {
-        const failure = new NetworkError('PROVIDER_UNAVAILABLE', 'Transport provider is no longer active')
+        const failure = new DNError('PROVIDER_UNAVAILABLE', 'Transport provider is no longer active')
         this.finishAdmission(connection, failure, direction)
         throw failure
       }
@@ -415,7 +415,7 @@ export class ConnectionManager {
     }
   }
 
-  private finishAdmission(connection: ManagedConnection, error: Error, direction: C.Direction): void {
+  private finishAdmission(connection: DNManagedConnection, error: Error, direction: C.Direction): void {
     if (direction === 'inbound') {
       connection.finish({ kind: 'aborted', error: { code: 'CONNECTION_LOST', message: error.message } })
       return
@@ -423,7 +423,7 @@ export class ConnectionManager {
     connection.abort(error)
   }
 
-  private async openInbound(connection: ManagedConnection, request: C.InboundStream): Promise<void> {
+  private async openInbound(connection: DNManagedConnection, request: C.DNInboundChannel): Promise<void> {
     try {
       await connection.waitForAdmission({ signal: request.signal, timeoutMs: this.options.limits.admissionTimeoutMs })
     } catch (error) {
@@ -434,9 +434,9 @@ export class ConnectionManager {
     }
     const entry = this.options.protocols.lookup(request.protocol)
     if (!entry) return request.reject({ code: 'PROTOCOL_UNSUPPORTED', message: 'Protocol is not registered' })
-    if (!connection.canReserve('inbound')) return request.reject({ code: 'RESOURCE_LIMIT', message: 'Channel limit exceeded' })
+    if (!connection.canReserve('inbound')) return request.reject({ code: 'RESOURCE_LIMIT', message: 'DNChannel limit exceeded' })
     const slot = connection.reserve('inbound')
-    let byteChannel: C.ByteChannel
+    let byteChannel: C.DNChannelIO
     try {
       byteChannel = await request.accept()
     } catch (error) {
@@ -463,10 +463,10 @@ export class ConnectionManager {
     }
   }
 
-  private wrapChannel(lease: ChannelLease, byteChannel: C.ByteChannel, protocol: C.ProtocolId, signal?: AbortSignal): DuplexChannel {
+  private wrapChannel(lease: ChannelLease, byteChannel: C.DNChannelIO, protocol: C.ProtocolId, signal?: AbortSignal): DNManagedChannel {
     const id = `${lease.connection.id}/channel/${Math.random().toString(36).slice(2)}`
-    let channel: DuplexChannel | undefined
-    channel = new DuplexChannel(byteChannel, {
+    let channel: DNManagedChannel | undefined
+    channel = new DNManagedChannel(byteChannel, {
       id,
       deviceId: lease.connection.peer.id,
       connectionId: lease.connection.id,
@@ -479,9 +479,9 @@ export class ConnectionManager {
       maxPendingWriteBytes: this.options.limits.maxPendingWriteBytesPerChannel,
       maxReadBufferBytes: this.options.limits.maxReadBufferBytesPerChannel,
       assertUsable: () => {
-        if (lease.connection.state === 'closed') throw new NetworkError('CONNECTION_LOST', 'Connection is closed')
-        if (!this.options.trust.isCurrent(lease.connection.authorization!)) throw new NetworkError('TRUST_EXPIRED', 'Trust authorization is no longer current')
-        if (signal?.aborted) throw new NetworkError('CANCELLED', 'Channel operation was cancelled')
+        if (lease.connection.state === 'closed') throw new DNError('CONNECTION_LOST', 'Connection is closed')
+        if (!this.options.trust.isCurrent(lease.connection.authorization!)) throw new DNError('TRUST_EXPIRED', 'Trust authorization is no longer current')
+        if (signal?.aborted) throw new DNError('CANCELLED', 'DNChannel operation was cancelled')
       },
       reserveWriteBytes: (bytes) => this.reserveWriteBytes(bytes),
       reserveReadBytes: (bytes) => this.reserveReadBytes(bytes),
@@ -493,7 +493,7 @@ export class ConnectionManager {
     return channel
   }
 
-  private scheduleTrustRefresh(connection: ManagedConnection): void {
+  private scheduleTrustRefresh(connection: DNManagedConnection): void {
     const expiresAt = connection.authorization?.expiresAt
     if (expiresAt === undefined) return
     const old = this.refreshTimers.get(connection.id)
@@ -509,36 +509,36 @@ export class ConnectionManager {
     }, delay))
   }
   private reserveChannelBudget(): () => void {
-    if (this.activeChannelSlots >= this.options.limits.maxChannels) throw new NetworkError('RESOURCE_LIMIT', 'Channel limit exceeded')
+    if (this.activeChannelSlots >= this.options.limits.maxChannels) throw new DNError('RESOURCE_LIMIT', 'DNChannel limit exceeded')
     this.activeChannelSlots += 1
     let released = false
     return () => { if (!released) { released = true; this.activeChannelSlots -= 1 } }
   }
   private reserveWriteBytes(bytes: number): () => void {
-    if (bytes < 0 || this.pendingWriteBytes + bytes > this.options.limits.maxPendingWriteBytesTotal) throw new NetworkError('RESOURCE_LIMIT', 'Total pending write limit exceeded')
+    if (bytes < 0 || this.pendingWriteBytes + bytes > this.options.limits.maxPendingWriteBytesTotal) throw new DNError('RESOURCE_LIMIT', 'Total pending write limit exceeded')
     this.pendingWriteBytes += bytes
     let released = false
     return () => { if (!released) { released = true; this.pendingWriteBytes -= bytes } }
   }
   private reserveReadBytes(bytes: number): () => void {
-    if (bytes < 0 || this.pendingReadBytes + bytes > this.options.limits.maxReadBufferBytesTotal) throw new NetworkError('RESOURCE_LIMIT', 'Total read buffer limit exceeded')
+    if (bytes < 0 || this.pendingReadBytes + bytes > this.options.limits.maxReadBufferBytesTotal) throw new DNError('RESOURCE_LIMIT', 'Total read buffer limit exceeded')
     this.pendingReadBytes += bytes
     let released = false
     return () => { if (!released) { released = true; this.pendingReadBytes -= bytes } }
   }
-  private onConnectionClosed(connection: ManagedConnection, reason: C.CloseInfo): void {
+  private onConnectionClosed(connection: DNManagedConnection, reason: C.CloseInfo): void {
     if (this.connections.get(connection.id) === connection) this.connections.delete(connection.id)
     const timer = this.refreshTimers.get(connection.id)
     if (timer) clearTimeout(timer)
     this.refreshTimers.delete(connection.id)
     this.options.emit({ type: 'connection-closed', connection: connection.snapshot(), reason })
   }
-  private assertRunning(): void { if (this.stopped || this.options.signal.aborted) throw new NetworkError('NETWORK_STOPPED', 'Connection manager is stopped') }
-  private validateBinding(binding: C.ConnectionBinding): void {
+  private assertRunning(): void { if (this.stopped || this.options.signal.aborted) throw new DNError('NETWORK_STOPPED', 'Connection manager is stopped') }
+  private validateBinding(binding: C.DNConnectionBinding): void {
     if (typeof binding.group !== 'string' || binding.group.length === 0 || binding.group.length > this.options.limits.maxGroupLength) {
-      throw new NetworkError('BINDING_REJECTED', 'Connection group is invalid')
+      throw new DNError('BINDING_REJECTED', 'Connection group is invalid')
     }
-    if (binding.usage !== 'shared' && binding.usage !== 'dedicated') throw new NetworkError('BINDING_REJECTED', 'Connection usage is invalid')
+    if (binding.usage !== 'shared' && binding.usage !== 'dedicated') throw new DNError('BINDING_REJECTED', 'Connection usage is invalid')
   }
   private pendingGroupNames(deviceId: C.DeviceId): Set<string> {
     const names = new Set<string>()
@@ -565,7 +565,7 @@ export class ConnectionManager {
     let abandoned = false
     if (onLate) void promise.then((value) => { if (abandoned) onLate(value) }, () => {})
     let rejectTimeout!: (error: Error) => void
-    const onAbort = () => { abandoned = true; rejectTimeout(new NetworkError('CANCELLED', 'Operation cancelled')) }
+    const onAbort = () => { abandoned = true; rejectTimeout(new DNError('CANCELLED', 'Operation cancelled')) }
     signal?.addEventListener('abort', onAbort, { once: true })
     try {
       return await Promise.race([
@@ -574,7 +574,7 @@ export class ConnectionManager {
           rejectTimeout = reject
           timer = setTimeout(() => {
             abandoned = true
-            reject(new NetworkError('CONNECT_TIMEOUT', 'Operation timed out'))
+            reject(new DNError('CONNECT_TIMEOUT', 'Operation timed out'))
           }, remaining)
           if (signal?.aborted) onAbort()
         }),
@@ -586,11 +586,11 @@ export class ConnectionManager {
   }
   private waitForCaller<T>(promise: Promise<T>, signal?: AbortSignal, deadline?: number, onAbandoned?: () => void): Promise<T> {
     if (!signal && deadline === undefined) return promise
-    if (signal?.aborted) return Promise.reject(new NetworkError('CANCELLED', 'Operation cancelled'))
+    if (signal?.aborted) return Promise.reject(new DNError('CANCELLED', 'Operation cancelled'))
     return new Promise<T>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined
-      const onAbort = () => { cleanup(); onAbandoned?.(); reject(new NetworkError('CANCELLED', 'Operation cancelled')) }
-      const onTimeout = () => { cleanup(); onAbandoned?.(); reject(new NetworkError('CONNECT_TIMEOUT', 'Operation timed out')) }
+      const onAbort = () => { cleanup(); onAbandoned?.(); reject(new DNError('CANCELLED', 'Operation cancelled')) }
+      const onTimeout = () => { cleanup(); onAbandoned?.(); reject(new DNError('CONNECT_TIMEOUT', 'Operation timed out')) }
       const cleanup = () => {
         signal?.removeEventListener('abort', onAbort)
         if (timer) clearTimeout(timer)
@@ -601,6 +601,6 @@ export class ConnectionManager {
     })
   }
   private isTransientDialError(error: unknown): boolean {
-    return !(error instanceof NetworkError) || error.code === 'CONNECTION_FAILED' || error.code === 'CONNECT_TIMEOUT' || error.code === 'TRANSPORT_UNAVAILABLE'
+    return !(error instanceof DNError) || error.code === 'CONNECTION_FAILED' || error.code === 'CONNECT_TIMEOUT' || error.code === 'TRANSPORT_UNAVAILABLE'
   }
 }

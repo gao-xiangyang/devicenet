@@ -4,6 +4,12 @@ All notable changes to DeviceNet are documented here. Versions follow [Semantic 
 
 ## [Unreleased]
 
+### Breaking changes (TypeScript/JavaScript API)
+
+- DeviceNet-owned primary classes and core contracts use the `DN` prefix; e.g. `DNChannel`, `DNRuntime`, `DNTransportProvider`, `DNWebRTCTransportProvider`, `DNError`.
+- `ByteChannel` becomes `DNChannelIO` (still Node.js `Duplex`); transport connection methods `openStream` / `onStream` become `openChannel` / `onChannel`, and `openStreamTimeoutMs` becomes `openChannelTimeoutMs`. No legacy aliases.
+- Factories, business method names, error codes, wire protocol identifiers and provider names remain unchanged. This is an API naming change, not an implementation of WebRTC multiplexing.
+
 ## [0.1.0-alpha.1] — planned first preview
 
 ### Added

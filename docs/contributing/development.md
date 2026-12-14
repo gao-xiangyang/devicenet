@@ -25,7 +25,7 @@ src/
   internal/                # 运行时与资源管理实现
   builtins/
     discovery/             # 手工、mDNS
-    trust/                 # LocalTrust
+    trust/                 # DNLocalTrust
     transport/libp2p/      # TCP、Relay
     transport/webrtc/      # WebRTC
     stores.ts

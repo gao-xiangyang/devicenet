@@ -1,7 +1,7 @@
 import { createPublicKey, verify, randomBytes, type KeyObject } from 'node:crypto'
 import { Duplex } from 'node:stream'
 import type * as C from '../../../contracts/index.js'
-import { NetworkError } from '../../../errors.js'
+import { DNError } from '../../../errors.js'
 import { deriveDeviceId } from '../../../internal/identity.js'
 import { consumeNativeKey } from '../../../internal/native-identity.js'
 import { createLibp2p, type Libp2p } from 'libp2p'
@@ -18,24 +18,24 @@ import type { PrivateKey } from '@libp2p/interface'
 
 type Libp2pTransportFactory = NonNullable<NonNullable<Parameters<typeof createLibp2p>[0]>['transports']>[number]
 
-export interface TcpAddress { readonly host: string; readonly port: number }
-export interface TcpProviderOptions {
+export interface DNTcpAddress { readonly host: string; readonly port: number }
+export interface DNTcpProviderOptions {
   readonly name: string
   readonly type: C.TransportType
   readonly listen?: { readonly host: string; readonly port: number }
   readonly advertiseHosts: readonly string[]
-  readonly capabilities: C.TransportCapabilities
+  readonly capabilities: C.DNTransportCapabilities
   readonly maxPending: number
   readonly dialTimeoutMs: number
   readonly closeTimeoutMs: number
-  allowDial(address: TcpAddress): boolean
+  allowDial(address: DNTcpAddress): boolean
   readonly transportFactories?: Array<Libp2pTransportFactory>
   readonly listenAddresses?: readonly Multiaddr[]
   readonly publishMultiaddrEndpoints?: boolean
   readonly multiaddrEndpointType?: C.TransportType
   readonly endpointToMultiaddr?: (address: unknown) => ReturnType<typeof multiaddr>
   readonly allowEndpoint?: (address: unknown) => boolean
-  readonly connectionPath?: C.ConnectionPathInfo
+  readonly connectionPath?: C.DNConnectionPathInfo
 }
 
 const HANDSHAKE_PROTOCOL = '/dsh-device-network/tcp-handshake/1.0.0'
@@ -44,35 +44,35 @@ const SPKI_PREFIX = Uint8Array.from([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0
 
 type Hello = { readonly type: 'hello'; readonly id: string; readonly publicKey: string; readonly nonce: string; readonly group: string; readonly usage: C.ConnectionUsage }
 type Ack = { readonly type: 'ack'; readonly id: string; readonly publicKey: string; readonly nonce: string; readonly signature: string }
-type Result = { readonly type: 'accepted' } | { readonly type: 'rejected'; readonly code: C.NetworkErrorCode; readonly message: string }
+type Result = { readonly type: 'accepted' } | { readonly type: 'rejected'; readonly code: C.DNErrorCode; readonly message: string }
 type Open = { readonly type: 'open'; readonly protocol: string }
 
-export class TcpTransportProvider implements C.TransportProvider {
+export class DNTcpTransportProvider implements C.DNTransportProvider {
   readonly name: string
   readonly type: C.TransportType
-  readonly capabilities: C.TransportCapabilities
-  private readonly options: TcpProviderOptions
+  readonly capabilities: C.DNTransportCapabilities
+  private readonly options: DNTcpProviderOptions
   private node: Libp2p | undefined
-  private context: C.TransportContext | undefined
+  private context: C.DNTransportContext | undefined
   private endpointDisposers: C.Dispose[] = []
   private multiaddrDispose: C.Dispose | undefined
   private multiaddrListener: (() => void) | undefined
-  private readonly connections = new Map<string, TcpTransportConnection>()
+  private readonly connections = new Map<string, DNTcpConnection>()
 
-  constructor(options: TcpProviderOptions) {
+  constructor(options: DNTcpProviderOptions) {
     this.options = options
     this.name = options.name
     this.type = options.type
     this.capabilities = options.capabilities
   }
 
-  canDial(endpoint: C.DeviceEndpoint): boolean {
+  canDial(endpoint: C.DNDeviceEndpoint): boolean {
     if (endpoint.transport !== this.type) return false
     if (this.options.allowEndpoint) return this.options.allowEndpoint(endpoint.address)
     return isTcpAddress(endpoint.address) && this.options.allowDial(endpoint.address)
   }
 
-  async start(context: C.TransportContext): Promise<void> {
+  async start(context: C.DNTransportContext): Promise<void> {
     if (this.node) return
     this.context = context
     const listen = [
@@ -80,7 +80,7 @@ export class TcpTransportProvider implements C.TransportProvider {
       ...(this.options.listenAddresses?.map((address) => address.toString()) ?? []),
     ]
     const privateKey = consumeNativeKey(context.localKey, (value) => adaptLibp2pPrivateKey(value))
-    if (!privateKey) throw new NetworkError('PROVIDER_FAILED', 'TCP provider requires an Ed25519 identity key adapter')
+    if (!privateKey) throw new DNError('PROVIDER_FAILED', 'TCP provider requires an Ed25519 identity key adapter')
     this.node = await createLibp2p({
       privateKey,
       addresses: { listen },
@@ -110,10 +110,10 @@ export class TcpTransportProvider implements C.TransportProvider {
     }
   }
 
-  async dial(endpoint: C.DeviceEndpoint, options: C.TransportDialContext): Promise<C.TransportConnection> {
+  async dial(endpoint: C.DNDeviceEndpoint, options: C.DNTransportDialContext): Promise<C.DNTransportConnection> {
     const node = this.node
-    if (!node) throw new NetworkError('PROVIDER_UNAVAILABLE', 'TCP provider is not started')
-    if (!this.canDial(endpoint)) throw new NetworkError('ENDPOINT_INVALID', 'TCP endpoint is invalid')
+    if (!node) throw new DNError('PROVIDER_UNAVAILABLE', 'TCP provider is not started')
+    if (!this.canDial(endpoint)) throw new DNError('ENDPOINT_INVALID', 'TCP endpoint is invalid')
     const controller = new AbortController()
     const signal = options.signal
     const onAbort = () => controller.abort()
@@ -121,16 +121,16 @@ export class TcpTransportProvider implements C.TransportProvider {
     const timer = setTimeout(() => controller.abort(), Math.min(options.timeoutMs ?? this.options.dialTimeoutMs, this.options.dialTimeoutMs))
     let connection: Connection | undefined
     try {
-      const address = endpoint.address as TcpAddress
+      const address = endpoint.address as DNTcpAddress
       const target = this.options.endpointToMultiaddr?.(endpoint.address) ?? multiaddr(`/ip4/${address.host}/tcp/${address.port}`)
       connection = await node.dial(target, { signal: controller.signal, force: true })
       const identity = await this.outboundHandshake(connection, { ...options, signal: controller.signal })
       return this.wrap(connection, identity, options.binding)
     } catch (error) {
       connection?.abort(error instanceof Error ? error : new Error(String(error)))
-      if (signal?.aborted) throw new NetworkError('CANCELLED', 'TCP dial was cancelled', { cause: error })
-      if (controller.signal.aborted) throw new NetworkError('CONNECT_TIMEOUT', 'TCP dial timed out', { cause: error })
-      throw error instanceof NetworkError ? error : new NetworkError('CONNECTION_FAILED', 'TCP dial failed', { cause: error })
+      if (signal?.aborted) throw new DNError('CANCELLED', 'TCP dial was cancelled', { cause: error })
+      if (controller.signal.aborted) throw new DNError('CONNECT_TIMEOUT', 'TCP dial timed out', { cause: error })
+      throw error instanceof DNError ? error : new DNError('CONNECTION_FAILED', 'TCP dial failed', { cause: error })
     } finally {
       clearTimeout(timer)
       signal?.removeEventListener('abort', onAbort)
@@ -155,7 +155,7 @@ export class TcpTransportProvider implements C.TransportProvider {
     if (node) await node.stop()
   }
 
-  private async outboundHandshake(connection: Connection, options: C.TransportDialContext): Promise<C.DeviceIdentity> {
+  private async outboundHandshake(connection: Connection, options: C.DNTransportDialContext): Promise<C.DNDeviceIdentity> {
     const stream = await connection.newStream(HANDSHAKE_PROTOCOL, { signal: options.signal, runOnLimitedConnection: true })
     const nonce = randomBytes(18).toString('base64url')
     const hello: Hello = { type: 'hello', id: options.localIdentity.id, publicKey: toBase64(options.localIdentity.publicKey), nonce, group: options.binding.group, usage: options.binding.usage }
@@ -163,43 +163,43 @@ export class TcpTransportProvider implements C.TransportProvider {
     const ack = await readLine<Ack>(stream)
     if (ack.type !== 'ack' || !validIdentity(ack.id, ack.publicKey) || ack.id !== options.expectedPeer || !matchesNoisePeer(connection, ack.publicKey) || !verifySignature(ack.publicKey, handshakeText(nonce, ack.nonce, options.binding), ack.signature)) {
       stream.abort(new Error('TCP peer identity mismatch'))
-      throw new NetworkError('IDENTITY_MISMATCH', 'TCP peer identity mismatch')
+      throw new DNError('IDENTITY_MISMATCH', 'TCP peer identity mismatch')
     }
     const localKey = this.context?.localKey
-    if (!localKey) throw new NetworkError('PROVIDER_UNAVAILABLE', 'TCP provider has no local key')
+    if (!localKey) throw new DNError('PROVIDER_UNAVAILABLE', 'TCP provider has no local key')
     const signature = await localKey.sign(Buffer.from(handshakeText(ack.nonce, nonce, options.binding)))
     await sendLine(stream, { type: 'confirm', signature: toBase64(signature) })
     const result = await readLine<Result>(stream)
     await stream.close().catch(() => {})
-    if (result.type !== 'accepted') throw new NetworkError(result.code, result.message)
+    if (result.type !== 'accepted') throw new DNError(result.code, result.message)
     return { id: ack.id, publicKey: fromBase64(ack.publicKey) }
   }
 
   private async handleHandshake(stream: Stream, connection: Connection): Promise<void> {
     try {
       const hello = await readLine<Hello>(stream)
-      if (hello.type !== 'hello' || !validBinding(hello) || !validIdentity(hello.id, hello.publicKey) || !matchesNoisePeer(connection, hello.publicKey)) throw new NetworkError('IDENTITY_MISMATCH', 'Invalid TCP handshake identity')
+      if (hello.type !== 'hello' || !validBinding(hello) || !validIdentity(hello.id, hello.publicKey) || !matchesNoisePeer(connection, hello.publicKey)) throw new DNError('IDENTITY_MISMATCH', 'Invalid TCP handshake identity')
       const context = this.context
-      if (!context) throw new NetworkError('PROVIDER_UNAVAILABLE', 'TCP provider is not started')
+      if (!context) throw new DNError('PROVIDER_UNAVAILABLE', 'TCP provider is not started')
       const nonce = randomBytes(18).toString('base64url')
       const signature = await context.localKey.sign(Buffer.from(handshakeText(hello.nonce, nonce, { group: hello.group, usage: hello.usage })))
       await sendLine(stream, { type: 'ack', id: context.localIdentity.id, publicKey: toBase64(context.localIdentity.publicKey), nonce, signature: toBase64(signature) } satisfies Ack)
       const confirm = await readLine<{ readonly type: 'confirm'; readonly signature: string }>(stream)
-      if (confirm.type !== 'confirm' || !verifySignature(hello.publicKey, handshakeText(nonce, hello.nonce, { group: hello.group, usage: hello.usage }), confirm.signature)) throw new NetworkError('IDENTITY_MISMATCH', 'Invalid TCP handshake signature')
+      if (confirm.type !== 'confirm' || !verifySignature(hello.publicKey, handshakeText(nonce, hello.nonce, { group: hello.group, usage: hello.usage }), confirm.signature)) throw new DNError('IDENTITY_MISMATCH', 'Invalid TCP handshake signature')
       const wrapped = this.wrap(connection, { id: hello.id, publicKey: fromBase64(hello.publicKey) }, { group: hello.group, usage: hello.usage })
       try {
         await context.accept(wrapped)
         await sendLine(stream, { type: 'accepted' } satisfies Result)
       } catch (error) {
-        const failure = error instanceof NetworkError ? error : new NetworkError('TRUST_DENIED', 'TCP connection rejected', { cause: error })
+        const failure = error instanceof DNError ? error : new DNError('TRUST_DENIED', 'TCP connection rejected', { cause: error })
         await sendLine(stream, { type: 'rejected', code: failure.code, message: failure.message } satisfies Result)
         wrapped.abort(failure)
       }
       await stream.close().catch(() => {})
     } catch (error) {
-      const failure = error instanceof NetworkError
+      const failure = error instanceof DNError
         ? error
-        : new NetworkError('CONNECTION_FAILED', 'TCP handshake failed', { cause: error })
+        : new DNError('CONNECTION_FAILED', 'TCP handshake failed', { cause: error })
       await sendLine(stream, { type: 'rejected', code: failure.code, message: failure.message } satisfies Result).catch(() => {})
       stream.abort(failure)
       connection.abort(failure)
@@ -211,7 +211,7 @@ export class TcpTransportProvider implements C.TransportProvider {
     if (!wrapped) { stream.abort(new Error('Unknown TCP connection')); return }
     try {
       const open = await readLine<Open>(stream)
-      if (open.type !== 'open') throw new NetworkError('FRAME_INVALID', 'Invalid TCP stream request')
+      if (open.type !== 'open') throw new DNError('FRAME_INVALID', 'Invalid TCP stream request')
       const requestController = new AbortController()
       const cancelRequest = () => requestController.abort()
       stream.addEventListener('close', cancelRequest, { once: true })
@@ -221,25 +221,25 @@ export class TcpTransportProvider implements C.TransportProvider {
     } catch (error) { stream.abort(error instanceof Error ? error : new Error(String(error))) }
   }
 
-  private wrap(connection: Connection, identity: C.DeviceIdentity, binding: C.ConnectionBinding): TcpTransportConnection {
-    const wrapped = new TcpTransportConnection(connection, identity, binding, this.capabilities, this.options.connectionPath ?? { kind: 'direct', mechanism: 'tcp' })
+  private wrap(connection: Connection, identity: C.DNDeviceIdentity, binding: C.DNConnectionBinding): DNTcpConnection {
+    const wrapped = new DNTcpConnection(connection, identity, binding, this.capabilities, this.options.connectionPath ?? { kind: 'direct', mechanism: 'tcp' })
     this.connections.set(wrapped.id, wrapped)
     void wrapped.closed.then(() => this.connections.delete(wrapped.id))
     return wrapped
   }
 }
 
-class TcpTransportConnection implements C.TransportConnection {
+class DNTcpConnection implements C.DNTransportConnection {
   readonly id: string
-  readonly remoteIdentity: C.DeviceIdentity
-  readonly binding: C.ConnectionBinding
-  readonly capabilities: C.TransportCapabilities
-  readonly path: C.ConnectionPathInfo | undefined
+  readonly remoteIdentity: C.DNDeviceIdentity
+  readonly binding: C.DNConnectionBinding
+  readonly capabilities: C.DNTransportCapabilities
+  readonly path: C.DNConnectionPathInfo | undefined
   readonly closed: Promise<C.CloseInfo>
   private resolveClosed!: (reason: C.CloseInfo) => void
-  private handler: C.InboundStreamHandler | undefined
+  private handler: C.DNInboundChannelHandler | undefined
   readonly connection: Connection
-  constructor(connection: Connection, identity: C.DeviceIdentity, binding: C.ConnectionBinding, capabilities: C.TransportCapabilities, path?: C.ConnectionPathInfo) {
+  constructor(connection: Connection, identity: C.DNDeviceIdentity, binding: C.DNConnectionBinding, capabilities: C.DNTransportCapabilities, path?: C.DNConnectionPathInfo) {
     this.connection = connection
     this.id = `tcp:${connection.id}`
     this.remoteIdentity = { id: identity.id, publicKey: Uint8Array.from(identity.publicKey) }
@@ -249,22 +249,22 @@ class TcpTransportConnection implements C.TransportConnection {
     this.closed = new Promise((resolve) => { this.resolveClosed = resolve })
     connection.addEventListener('close', () => this.resolveClosed({ kind: 'aborted', error: { code: 'CONNECTION_LOST', message: 'TCP connection closed' } }), { once: true })
   }
-  async openStream(protocol: C.ProtocolId, options: C.DialOptions = {}): Promise<C.ByteChannel> {
+  async openChannel(protocol: C.ProtocolId, options: C.DialOptions = {}): Promise<C.DNChannelIO> {
     const stream = await this.connection.newStream(BUSINESS_PROTOCOL, { runOnLimitedConnection: true, signal: options.signal })
     try {
       await withStreamTimeout(sendLine(stream, { type: 'open', protocol } satisfies Open), stream, options)
       const result = await withStreamTimeout(readLine<Result>(stream), stream, options)
-      if (result.type !== 'accepted') throw new NetworkError(result.code, result.message)
+      if (result.type !== 'accepted') throw new DNError(result.code, result.message)
       return adaptStream(stream)
     } catch (error) {
       stream.abort(error instanceof Error ? error : new Error(String(error)))
-      throw error instanceof NetworkError ? error : new NetworkError('CONNECTION_FAILED', 'TCP stream opening failed', { cause: error })
+      throw error instanceof DNError ? error : new DNError('CONNECTION_FAILED', 'TCP stream opening failed', { cause: error })
     }
   }
-  onStream(handler: C.InboundStreamHandler): C.Dispose { this.handler = handler; return () => { this.handler = undefined } }
+  onChannel(handler: C.DNInboundChannelHandler): C.Dispose { this.handler = handler; return () => { this.handler = undefined } }
   async close(): Promise<void> { await this.connection.close(); this.resolveClosed({ kind: 'normal' }) }
   abort(error?: Error): void { this.connection.abort(error ?? new Error('TCP connection aborted')); this.resolveClosed({ kind: 'aborted', error: { code: 'CONNECTION_LOST', message: error?.message ?? 'TCP connection aborted' } }) }
-  async emit(request: C.InboundStream): Promise<void> {
+  async emit(request: C.DNInboundChannel): Promise<void> {
     const handler = this.handler
     if (handler) {
       await handler(request)
@@ -274,7 +274,7 @@ class TcpTransportConnection implements C.TransportConnection {
   }
 }
 
-function adaptStream(stream: Stream): C.ByteChannel {
+function adaptStream(stream: Stream): C.DNChannelIO {
   let reading = false
   let ended = false
   const state = streamState(stream)
@@ -308,7 +308,7 @@ function adaptStream(stream: Stream): C.ByteChannel {
     write(chunk, _encoding, callback) { try { if (stream.send(Uint8Array.from(chunk as Uint8Array))) callback(); else void stream.onDrain().then(() => callback(), callback) } catch (error) { callback(error instanceof Error ? error : new Error(String(error))) } },
     final(callback) { void stream.close().then(() => callback(), callback) },
     destroy(error, callback) { if (error) stream.abort(error); callback(error) },
-  }) as C.ByteChannel
+  }) as C.DNChannelIO
 }
 
 function asBytes(value: Uint8Array | Uint8ArrayList): Uint8Array { return value instanceof Uint8Array ? value : value.subarray() }
@@ -330,11 +330,11 @@ async function withStreamTimeout<T>(promise: Promise<T>, stream: Stream, options
   let abandoned = false
   const cancellation = new Promise<T>((_, reject) => {
     if (options.signal) {
-      abort = () => { abandoned = true; reject(new NetworkError('CANCELLED', 'TCP stream operation was cancelled')) }
+      abort = () => { abandoned = true; reject(new DNError('CANCELLED', 'TCP stream operation was cancelled')) }
       if (options.signal.aborted) abort()
       else options.signal.addEventListener('abort', abort, { once: true })
     }
-    if (options.timeoutMs !== undefined) timer = setTimeout(() => { abandoned = true; reject(new NetworkError('CONNECT_TIMEOUT', 'TCP stream operation timed out')) }, Math.max(1, options.timeoutMs))
+    if (options.timeoutMs !== undefined) timer = setTimeout(() => { abandoned = true; reject(new DNError('CONNECT_TIMEOUT', 'TCP stream operation timed out')) }, Math.max(1, options.timeoutMs))
   })
   try { return await Promise.race([promise, cancellation]) }
   finally {
@@ -346,7 +346,7 @@ async function withStreamTimeout<T>(promise: Promise<T>, stream: Stream, options
 }
 async function sendLine(stream: Stream, value: unknown): Promise<void> {
   const frame = Uint8Array.from(Buffer.from(`${JSON.stringify(value)}\n`, 'utf8'))
-  if (frame.byteLength > MAX_CONTROL_FRAME_BYTES) throw new NetworkError('RESOURCE_LIMIT', 'TCP control frame is too large')
+  if (frame.byteLength > MAX_CONTROL_FRAME_BYTES) throw new DNError('RESOURCE_LIMIT', 'TCP control frame is too large')
   stream.send(frame)
   await stream.onDrain()
 }
@@ -355,25 +355,25 @@ async function readLine<T>(stream: AsyncIterable<Uint8Array | Uint8ArrayList>): 
   for (;;) {
     const index = state.buffer.indexOf(10)
     if (index >= 0) {
-      if (index > MAX_CONTROL_FRAME_BYTES) throw new NetworkError('FRAME_INVALID', 'TCP control frame is too large')
+      if (index > MAX_CONTROL_FRAME_BYTES) throw new DNError('FRAME_INVALID', 'TCP control frame is too large')
       const line = Buffer.from(state.buffer.subarray(0, index)).toString('utf8')
       state.buffer = state.buffer.subarray(index + 1)
-      try { return JSON.parse(line) as T } catch (error) { throw new NetworkError('FRAME_INVALID', 'TCP control frame is invalid', { cause: error }) }
+      try { return JSON.parse(line) as T } catch (error) { throw new DNError('FRAME_INVALID', 'TCP control frame is invalid', { cause: error }) }
     }
     const result = await state.iterator.next()
-    if (result.done) throw new NetworkError('CONNECTION_LOST', 'TCP stream ended before a message')
+    if (result.done) throw new DNError('CONNECTION_LOST', 'TCP stream ended before a message')
     const chunk = asBytes(result.value)
     const combined = new Uint8Array(state.buffer.byteLength + chunk.byteLength)
     combined.set(state.buffer)
     combined.set(chunk, state.buffer.byteLength)
     state.buffer = combined
-    if (state.buffer.indexOf(10) < 0 && state.buffer.byteLength > MAX_CONTROL_FRAME_BYTES) throw new NetworkError('FRAME_INVALID', 'TCP control frame is too large')
+    if (state.buffer.indexOf(10) < 0 && state.buffer.byteLength > MAX_CONTROL_FRAME_BYTES) throw new DNError('FRAME_INVALID', 'TCP control frame is too large')
   }
 }
-function isTcpAddress(value: unknown): value is TcpAddress { return !!value && typeof value === 'object' && typeof (value as TcpAddress).host === 'string' && Number.isInteger((value as TcpAddress).port) && (value as TcpAddress).port > 0 && (value as TcpAddress).port <= 65535 }
+function isTcpAddress(value: unknown): value is DNTcpAddress { return !!value && typeof value === 'object' && typeof (value as DNTcpAddress).host === 'string' && Number.isInteger((value as DNTcpAddress).port) && (value as DNTcpAddress).port > 0 && (value as DNTcpAddress).port <= 65535 }
 function validBinding(value: Hello): boolean { return value.group.length > 0 && value.group.length <= 64 && (value.usage === 'shared' || value.usage === 'dedicated') }
 function validIdentity(id: string, encoded: string): boolean { try { const key = fromBase64(encoded); return /^[0-9a-f]{64}$/.test(id) && key.length === 32 && deriveDeviceId(key) === id } catch { return false } }
-function handshakeText(first: string, second: string, binding: C.ConnectionBinding): string { return `dsh-device-network|${first}|${second}|${binding.group}|${binding.usage}` }
+function handshakeText(first: string, second: string, binding: C.DNConnectionBinding): string { return `dsh-device-network|${first}|${second}|${binding.group}|${binding.usage}` }
 function verifySignature(encodedPublicKey: string, message: string, encodedSignature: string): boolean { try { const raw = fromBase64(encodedPublicKey); const key = createPublicKey({ key: Buffer.from([...SPKI_PREFIX, ...raw]), type: 'spki', format: 'der' }); return verify(null, Buffer.from(message), key, Buffer.from(fromBase64(encodedSignature))) } catch { return false } }
 function toBase64(value: Uint8Array): string { return Buffer.from(value).toString('base64url') }
 function fromBase64(value: string): Uint8Array { return Uint8Array.from(Buffer.from(value, 'base64url')) }
@@ -387,9 +387,9 @@ function matchesNoisePeer(connection: Connection, encodedPublicKey: string): boo
 }
 
 function adaptLibp2pPrivateKey(value: unknown): PrivateKey {
-  if (!isNodeEd25519Key(value)) throw new NetworkError('PROVIDER_FAILED', 'TCP provider received an invalid identity key')
+  if (!isNodeEd25519Key(value)) throw new DNError('PROVIDER_FAILED', 'TCP provider received an invalid identity key')
   const jwk = value.export({ format: 'jwk' }) as { d?: string; x?: string }
-  if (typeof jwk.d !== 'string' || typeof jwk.x !== 'string') throw new NetworkError('PROVIDER_FAILED', 'TCP provider identity key cannot be exported')
+  if (typeof jwk.d !== 'string' || typeof jwk.x !== 'string') throw new DNError('PROVIDER_FAILED', 'TCP provider identity key cannot be exported')
   return libp2pKeys.privateKeyFromRaw(Buffer.concat([Buffer.from(jwk.d, 'base64url'), Buffer.from(jwk.x, 'base64url')]))
 }
 

@@ -1,9 +1,9 @@
-import type { Channel, Codec, MessageOptions, MessageChannel } from './contracts/index.js'
-import { FramedMessageChannel } from './internal/message.js'
+import type { DNChannel, Codec, DNMessageOptions, DNMessageChannel } from './contracts/index.js'
+import { DNFramedMessageChannel } from './internal/message.js'
 
-/** Wrap a raw Channel with one exclusive length-prefixed message reader. */
-export function createMessageChannel<T>(channel: Channel, codec: Codec<T>, options?: MessageOptions): MessageChannel<T> {
-  return new FramedMessageChannel(channel, codec, options)
+/** Wrap a raw DNChannel with one exclusive length-prefixed message reader. */
+export function createMessageChannel<T>(channel: DNChannel, codec: Codec<T>, options?: DNMessageOptions): DNMessageChannel<T> {
+  return new DNFramedMessageChannel(channel, codec, options)
 }
 export const textCodec: Codec<string> = {
   encode(value) {

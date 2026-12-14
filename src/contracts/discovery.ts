@@ -1,27 +1,27 @@
 import type { DeviceId, Dispose } from './common.js'
-import type { DeviceIdentity, DeviceEndpoint, DeviceAdvertisement } from './device.js'
+import type { DNDeviceIdentity, DNDeviceEndpoint, DNDeviceAdvertisement } from './device.js'
 
-export interface DiscoveryContext {
+export interface DNDiscoveryContext {
   readonly signal: AbortSignal
-  readonly localIdentity: DeviceIdentity
-  getLocalEndpoints(): readonly DeviceEndpoint[]
+  readonly localIdentity: DNDeviceIdentity
+  getLocalEndpoints(): readonly DNDeviceEndpoint[]
   onLocalEndpointsChanged(listener: () => void): Dispose
-  announce(device: DeviceAdvertisement): void
+  announce(device: DNDeviceAdvertisement): void
   remove(deviceId: DeviceId): void
 }
-export interface DiscoveryProvider {
+export interface DNDiscoveryProvider {
   readonly name: string
-  start(context: DiscoveryContext): void | Promise<void>
+  start(context: DNDiscoveryContext): void | Promise<void>
   stop(): void | Promise<void>
 }
 
 /** Sync by design to preserve addDevice/removeDevice's original void + immediate-throw semantics.
  *  For small local settings only, not bulk network directory records. */
-export interface ManualDeviceStore {
-  load(): readonly DeviceAdvertisement[]
-  save(records: readonly DeviceAdvertisement[]): void
+export interface DNManualDeviceStore {
+  load(): readonly DNDeviceAdvertisement[]
+  save(records: readonly DNDeviceAdvertisement[]): void
 }
-export interface ManualDiscovery extends DiscoveryProvider {
-  add(device: DeviceAdvertisement): void
+export interface DNManualDiscovery extends DNDiscoveryProvider {
+  add(device: DNDeviceAdvertisement): void
   remove(deviceId: DeviceId): void
 }

@@ -1,27 +1,27 @@
 import type * as C from '../contracts/index.js'
-import { NetworkError } from '../errors.js'
+import { DNError } from '../errors.js'
 import type { Emit, ProviderRef, DiscoveryRecord, EndpointCandidate } from './types.js'
-import type { IdentityService } from './identity.js'
+import type { DNIdentityService } from './identity.js'
 
 /** Sources are keyed by registration generation so a re-registered provider never inherits the old one's records. */
 function sourceKey(source: ProviderRef): string {
   return `${source.kind}:${source.name}:${source.generation}`
 }
 
-export class DeviceDirectory {
-  private readonly identity: IdentityService
-  private readonly limits: C.NetworkLimits
+export class DNDeviceDirectory {
+  private readonly identity: DNIdentityService
+  private readonly limits: C.DNNetworkLimits
   private readonly emit: Emit
   private readonly records: Map<C.DeviceId, Map<string, DiscoveryRecord>> = new Map()
   /** Monotonic update counter; "most recent" is decided by this, never by wall-clock time. */
   private sequence = 0
-  constructor(identity: IdentityService, limits: C.NetworkLimits, emit: Emit) {
+  constructor(identity: DNIdentityService, limits: C.DNNetworkLimits, emit: Emit) {
     this.identity = identity
     this.limits = limits
     this.emit = emit
   }
   /** Replaces this source's record for the device; other sources and their provenance are preserved. */
-  announce(source: ProviderRef, advertisement: C.DeviceAdvertisement): void {
+  announce(source: ProviderRef, advertisement: C.DNDeviceAdvertisement): void {
     const { id } = advertisement
     this.identity.validateDeviceId(id)
     if (advertisement.publicKey !== undefined) {
@@ -29,13 +29,13 @@ export class DeviceDirectory {
     }
     const endpoints = advertisement.endpoints
     if (!Array.isArray(endpoints)) {
-      throw new TypeError('DeviceAdvertisement.endpoints must be an array')
+      throw new TypeError('DNDeviceAdvertisement.endpoints must be an array')
     }
     if (endpoints.length > this.limits.maxEndpointsPerDevice) {
-      throw new NetworkError('RESOURCE_LIMIT', `Too many endpoints for device ${id}`)
+      throw new DNError('RESOURCE_LIMIT', `Too many endpoints for device ${id}`)
     }
     if (!this.records.has(id) && this.records.size >= this.limits.maxDirectoryEntries) {
-      throw new NetworkError('RESOURCE_LIMIT', 'Device directory is full')
+      throw new DNError('RESOURCE_LIMIT', 'DNDevice directory is full')
     }
     // The limit bounds the merged view, not each source on its own: a source may not
     // push the union of all sources past the cap. Checked before anything is stored.
@@ -46,7 +46,7 @@ export class DeviceDirectory {
     }
     for (const endpoint of endpoints) merged.add(endpointKey(endpoint))
     if (merged.size > this.limits.maxEndpointsPerDevice) {
-      throw new NetworkError('RESOURCE_LIMIT', `Merged endpoints for device ${id} exceed the limit`)
+      throw new DNError('RESOURCE_LIMIT', `Merged endpoints for device ${id} exceed the limit`)
     }
     const now = Date.now()
     const previous = this.records.get(id)
@@ -100,11 +100,11 @@ export class DeviceDirectory {
     }
   }
   /** Merged, detached view of every source that currently publishes this device. */
-  get(id: C.DeviceId): C.Device | undefined {
+  get(id: C.DeviceId): C.DNDevice | undefined {
     const bySource = this.records.get(id)
     return bySource ? this.snapshot(id, bySource) : undefined
   }
-  list(): readonly C.Device[] {
+  list(): readonly C.DNDevice[] {
     return [...this.records].map(([id, bySource]) => this.snapshot(id, bySource))
   }
   /** Unexpired endpoints with the sources that vouch for them. Provenance only; this never grants trust. */
@@ -132,7 +132,7 @@ export class DeviceDirectory {
   getSources(id: C.DeviceId): readonly string[] {
     return [...new Set(this.recordsOf(id).map((record) => record.source.name))]
   }
-  getDiscoveryState(id: C.DeviceId): C.DeviceState['discovery'] {
+  getDiscoveryState(id: C.DeviceId): C.DNDeviceState['discovery'] {
     const records = this.recordsOf(id)
     if (records.length === 0) return { sources: [] }
     return {
@@ -142,7 +142,7 @@ export class DeviceDirectory {
     }
   }
   /** The most recently updated unexpired external hint; undefined means no evidence, which callers report as unknown. */
-  getPresence(id: C.DeviceId): C.DeviceState['presence'] {
+  getPresence(id: C.DeviceId): C.DNDeviceState['presence'] {
     const now = Date.now()
     let best: { record: DiscoveryRecord; hint: C.PresenceHint } | undefined
     for (const record of this.recordsOf(id)) {
@@ -183,10 +183,10 @@ export class DeviceDirectory {
    * Builds a fresh object on every call: the caller can hold or mutate it without
    * affecting the directory, and later directory changes do not alter it.
    */
-  private snapshot(id: C.DeviceId, bySource: Map<string, DiscoveryRecord>): C.Device {
+  private snapshot(id: C.DeviceId, bySource: Map<string, DiscoveryRecord>): C.DNDevice {
     const records = [...bySource.values()]
     const newest = [...records].sort((a, b) => b.sequence - a.sequence)
-    const endpoints = new Map<string, C.DeviceEndpoint>()
+    const endpoints = new Map<string, C.DNDeviceEndpoint>()
     for (const record of records) {
       for (const endpoint of record.advertisement.endpoints) endpoints.set(endpointKey(endpoint), cloneEndpoint(endpoint))
     }
@@ -207,37 +207,37 @@ function isExpired(expiresAt: number | undefined, now: number): boolean {
 }
 
 /** Core never interprets an endpoint address, so equal means same transport type and deeply equal address. */
-function endpointKey(endpoint: C.DeviceEndpoint): string {
+function endpointKey(endpoint: C.DNDeviceEndpoint): string {
   return `${endpoint.transport}\u0000${stableStringify(endpoint.address)}`
 }
 
 function stableStringify(value: unknown, seen = new Set<object>(), depth = 0): string {
-  if (depth > 16) throw new NetworkError('RESOURCE_LIMIT', 'Endpoint address is too deeply nested')
+  if (depth > 16) throw new DNError('RESOURCE_LIMIT', 'Endpoint address is too deeply nested')
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value)
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new NetworkError('ENDPOINT_INVALID', 'Endpoint address contains a non-finite number')
+    if (!Number.isFinite(value)) throw new DNError('ENDPOINT_INVALID', 'Endpoint address contains a non-finite number')
     return JSON.stringify(value)
   }
-  if (typeof value !== 'object') throw new NetworkError('ENDPOINT_INVALID', 'Endpoint address must contain JSON data')
-  if (seen.has(value)) throw new NetworkError('ENDPOINT_INVALID', 'Endpoint address contains a cycle')
+  if (typeof value !== 'object') throw new DNError('ENDPOINT_INVALID', 'Endpoint address must contain JSON data')
+  if (seen.has(value)) throw new DNError('ENDPOINT_INVALID', 'Endpoint address contains a cycle')
   const prototype = Object.getPrototypeOf(value)
-  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) throw new NetworkError('ENDPOINT_INVALID', 'Endpoint address must be plain JSON data')
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) throw new DNError('ENDPOINT_INVALID', 'Endpoint address must be plain JSON data')
   seen.add(value)
   const result = Array.isArray(value)
     ? `[${value.map((item) => stableStringify(item, seen, depth + 1)).join(',')}]`
     : `{${Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${stableStringify(item, seen, depth + 1)}`).join(',')}}`
   seen.delete(value)
-  if (Buffer.byteLength(result, 'utf8') > 16 * 1024) throw new NetworkError('RESOURCE_LIMIT', 'Endpoint address is too large')
+  if (Buffer.byteLength(result, 'utf8') > 16 * 1024) throw new DNError('RESOURCE_LIMIT', 'Endpoint address is too large')
   return result
 }
 
-function cloneEndpoint(endpoint: C.DeviceEndpoint): C.DeviceEndpoint {
+function cloneEndpoint(endpoint: C.DNDeviceEndpoint): C.DNDeviceEndpoint {
   const encoded = stableStringify(endpoint.address)
   return { ...endpoint, address: JSON.parse(encoded) as unknown }
 }
 
 /** Announcing the same content twice must not produce a second event. */
-function sameAdvertisement(a: C.DeviceAdvertisement, b: C.DeviceAdvertisement): boolean {
+function sameAdvertisement(a: C.DNDeviceAdvertisement, b: C.DNDeviceAdvertisement): boolean {
   return a.name === b.name
     && a.expiresAt === b.expiresAt
     && a.presence?.status === b.presence?.status

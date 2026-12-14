@@ -7,9 +7,11 @@ DeviceNet 是一个独立的 Node.js / TypeScript 设备通信库。应用可以
 
 ![内置与自定义 Provider 使用同一 Core 与业务接口](docs/overview/images/providers.svg)
 
+DeviceNet 自有主要类与核心契约统一使用 `DN` 前缀，例如 `DNChannel`、`DNRuntime`、`DNTransportProvider`。`DNChannelIO` 是 Node.js `Duplex` 的类型别名，而不是另一种业务通道。第三方原生类型及 `createDeviceNetwork` 等函数保持原名。详见[命名规范与迁移](docs/contributing/architecture.md#dn-命名与迁移)。
+
 ## 核心特点
 
-- **内置常用能力，降低接入成本。** 手工设备描述、mDNS、LocalTrust、TCP、WebRTC、Circuit Relay v2 客户端。
+- **内置常用能力，降低接入成本。** 手工设备描述、mDNS、DNLocalTrust、TCP、WebRTC、Circuit Relay v2 客户端。
 - **开放三类独立扩展点。** 你的账户平台、企业设备目录、授权规则或已有安全网络均可通过对应 Provider 接入，不需要 fork Core。
 - **组网方式按需组合。** 可以无中心平台运行，也可以让现有平台管理设备和授权，在可达时设备之间直接通信。
 - **一套业务接口适配多种网络。** 普通业务使用 handle / openChannel 和 Channel 读写；连接复用、独占、分组与选路由底座管理。
@@ -19,7 +21,7 @@ DeviceNet 是一个独立的 Node.js / TypeScript 设备通信库。应用可以
 | 能力 | 当前内置 | 自定义接入方向 |
 | --- | --- | --- |
 | Discovery | Manual、mDNS；QR 描述工具 | HTTP 目录、MQTT、企业设备系统 |
-| Trust | LocalTrust | 平台授权、企业安全策略 |
+| Trust | DNLocalTrust | 平台授权、企业安全策略 |
 | Transport | TCP、WebRTC、Circuit Relay v2 | 已有安全隧道、第三方网络实现 |
 
 自定义接入方向不是内置功能清单。需要的中继及 STUN/TURN 服务由部署者提供。

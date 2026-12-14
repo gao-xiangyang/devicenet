@@ -4,7 +4,7 @@
 
 **为什么 WebRTC 需要交换 Offer 和 Answer？** 连接必须先协商。ManualSignaling 是人工交换方式，可由宿主注入其他交换器；仅获取设备列表不能代替动态信令。
 
-**必须使用 MessageChannel 吗？** 不必。Channel 是原始字节流；消息封装只是可选工具。自己定义协议即可。
+**必须使用 DNMessageChannel 吗？** 不必。Channel 是原始字节流；消息封装只是可选工具。自己定义协议即可。
 
 **Channel 和 Stream 是一回事吗？** 不是。Channel 是业务层统一的逻辑通信对象；Stream、DataChannel、Socket 或数据帧只是它的底层承载方式。一个 Channel 可以绑定一个 Stream，也可以直接绑定独占连接，或由帧复用器承载。参见 [Channel 模型](../overview/channel-model.md)。
 

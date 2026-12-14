@@ -1,18 +1,18 @@
-import type { NetworkErrorCode } from './contracts/common.js'
+import type { DNErrorCode } from './contracts/common.js'
 
 /** The only executable helper needed by this non-functional skeleton. */
-export class NotImplementedError extends Error {
+export class DNNotImplementedError extends Error {
   constructor(member: string) {
     super(`TODO: ${member}`)
-    this.name = 'NotImplementedError'
+    this.name = 'DNNotImplementedError'
   }
 }
 
-export class NetworkError extends Error {
-  readonly code: NetworkErrorCode
-  constructor(code: NetworkErrorCode, message: string, options?: { cause?: unknown }) {
+export class DNError extends Error {
+  readonly code: DNErrorCode
+  constructor(code: DNErrorCode, message: string, options?: { cause?: unknown }) {
     super(message, options)
-    this.name = 'NetworkError'
+    this.name = 'DNError'
     this.code = code
   }
 }

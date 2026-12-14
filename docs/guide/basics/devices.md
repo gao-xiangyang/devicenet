@@ -1,12 +1,12 @@
 # 创建、发现和信任设备
 
-运行一个 DeviceNetworkRuntime 就代表本机设备。使用相同的持久密钥文件可以保持 DeviceId；两台不同设备必须使用不同的私钥文件。
+运行一个 DNRuntime 就代表本机设备。使用相同的持久密钥文件可以保持 DeviceId；两台不同设备必须使用不同的私钥文件。
 
 ## 创建本机
 
-当前公开 API 采用显式装配。宿主准备独立数据目录（FileIdentityStore 要求父目录已存在），创建 FileIdentityStore、ManualDiscoveryProvider 与 FileManualDeviceStore、LocalTrustProvider 与 FileTrustStore。
+当前公开 API 采用显式装配。宿主准备独立数据目录（DNFileIdentityStore 要求父目录已存在），创建 DNFileIdentityStore、DNManualDiscoveryProvider 与 DNFileManualDeviceStore、DNLocalTrustProvider 与 DNFileTrustStore。
 
-LocalTrustProvider 先执行 init，将同一个 ManualDiscovery 与 LocalTrust 实例传给 createDeviceNetwork 的 manualDiscovery/localTrust 选项。随后使用 registerDiscovery、registerTrust、registerTransport 注册对应实例，调用 start。
+DNLocalTrustProvider 先执行 init，将同一个 DNManualDiscovery 与 DNLocalTrust 实例传给 createDeviceNetwork 的 manualDiscovery/localTrust 选项。随后使用 registerDiscovery、registerTrust、registerTransport 注册对应实例，调用 start。
 
 TCP 装配需要实际监听地址、端口、公告地址、兼容类型及本地允许拨号的地址范围；参数见 [Transport 配置](../advanced/transports.md)。同机联调时使用 127.0.0.1 与不同端口；跨机器时使用各自可达的局域网地址，不要将 loopback 或 wildcard 地址公告给远端。
 
@@ -50,7 +50,7 @@ network.addDevice(remote)
 await network.trust(remote.id, remote.publicKey)
 ```
 
-这两个 Runtime 方法要求宿主在 createDeviceNetwork 的 options 中配置相同的 ManualDiscovery/LocalTrust 实例，并通过普通注册 API 注册。这是宿主装配要求，LocalTrust 必须先 init。
+这两个 Runtime 方法要求宿主在 createDeviceNetwork 的 options 中配置相同的 DNManualDiscovery/DNLocalTrust 实例，并通过普通注册 API 注册。这是宿主装配要求，DNLocalTrust 必须先 init。
 
 发现不是授权：对端也必须信任本机。不要将粘贴 JSON、mDNS 发现或连接到同一账户自动等同于可信身份。
 

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type * as C from '../contracts/index.js'
 import { deriveDeviceId, PUBLIC_KEY_BYTES } from '../internal/identity.js'
-import { NetworkError } from '../errors.js'
+import { DNError } from '../errors.js'
 import { validateDeviceAdvertisement } from '../utilities/qr.js'
 
 const LINK_RETRIES = 5
@@ -14,7 +14,7 @@ const LINK_RETRY_MS = 20
 
 /** Private key file: owner-only mode, created atomically and never overwritten, so neither a crash
  *  nor a concurrent first start can leave a truncated or replaced key. */
-export class FileIdentityStore implements C.IdentityStore {
+export class DNFileIdentityStore implements C.DNIdentityStore {
   private readonly path: string
   constructor(path: string) { this.path = path }
   async load(): Promise<Uint8Array | undefined> {
@@ -63,10 +63,10 @@ export class FileIdentityStore implements C.IdentityStore {
   }
 }
 
-export class FileManualDeviceStore implements C.ManualDeviceStore {
+export class DNFileManualDeviceStore implements C.DNManualDeviceStore {
   private readonly path: string
   constructor(path: string) { this.path = path }
-  load(): readonly C.DeviceAdvertisement[] {
+  load(): readonly C.DNDeviceAdvertisement[] {
     try {
       const text = fsSync.readFileSync(this.path, 'utf8') as string
       const value = JSON.parse(text) as unknown
@@ -77,7 +77,7 @@ export class FileManualDeviceStore implements C.ManualDeviceStore {
       throw corruptStore(this.path, error)
     }
   }
-  save(records: readonly C.DeviceAdvertisement[]): void {
+  save(records: readonly C.DNDeviceAdvertisement[]): void {
     const serialized = records.map((record) => serializeAdvertisement(record))
     const directory = path.dirname(this.path)
     fsSync.mkdirSync(directory, { recursive: true })
@@ -92,10 +92,10 @@ export class FileManualDeviceStore implements C.ManualDeviceStore {
   }
 }
 
-export class FileTrustStore implements C.TrustStore {
+export class DNFileTrustStore implements C.DNTrustStore {
   private readonly path: string
   constructor(path: string) { this.path = path }
-  async loadLocal(): Promise<readonly C.LocalTrustRecord[]> {
+  async loadLocal(): Promise<readonly C.DNLocalTrustRecord[]> {
     try {
       const text = await fs.readFile(this.path, 'utf8')
       const value = JSON.parse(text) as unknown
@@ -106,7 +106,7 @@ export class FileTrustStore implements C.TrustStore {
       throw corruptStore(this.path, error)
     }
   }
-  async saveLocal(records: readonly C.LocalTrustRecord[]): Promise<void> {
+  async saveLocal(records: readonly C.DNLocalTrustRecord[]): Promise<void> {
     const serialized = records.map((record) => serializeTrustRecord(record))
     await fs.mkdir(path.dirname(this.path), { recursive: true })
     const temporary = `${this.path}.${randomUUID()}.tmp`
@@ -120,14 +120,14 @@ export class FileTrustStore implements C.TrustStore {
   }
 }
 
-function serializeAdvertisement(record: C.DeviceAdvertisement): Record<string, unknown> {
+function serializeAdvertisement(record: C.DNDeviceAdvertisement): Record<string, unknown> {
   return {
     ...record,
     publicKey: record.publicKey ? Buffer.from(record.publicKey).toString('base64url') : undefined,
   }
 }
 
-function parseAdvertisement(value: unknown): C.DeviceAdvertisement {
+function parseAdvertisement(value: unknown): C.DNDeviceAdvertisement {
   if (!value || typeof value !== 'object') throw new Error('Invalid manual device record')
   const record = value as Record<string, unknown>
   if (typeof record.id !== 'string' || !Array.isArray(record.endpoints)) throw new Error('Invalid manual device record')
@@ -136,17 +136,17 @@ function parseAdvertisement(value: unknown): C.DeviceAdvertisement {
     id: record.id,
     ...(typeof record.name === 'string' ? { name: record.name } : {}),
     ...(publicKey ? { publicKey } : {}),
-    endpoints: record.endpoints as C.DeviceEndpoint[],
+    endpoints: record.endpoints as C.DNDeviceEndpoint[],
     ...(typeof record.expiresAt === 'number' ? { expiresAt: record.expiresAt } : {}),
     ...(record.presence && typeof record.presence === 'object' ? { presence: record.presence as C.PresenceHint } : {}),
   }
 }
 
-function serializeTrustRecord(record: C.LocalTrustRecord): Record<string, unknown> {
+function serializeTrustRecord(record: C.DNLocalTrustRecord): Record<string, unknown> {
   return { deviceId: record.deviceId, publicKey: record.publicKey ? Buffer.from(record.publicKey).toString('base64url') : undefined }
 }
 
-function parseTrustRecord(value: unknown): C.LocalTrustRecord {
+function parseTrustRecord(value: unknown): C.DNLocalTrustRecord {
   if (!value || typeof value !== 'object') throw new Error('Invalid trust record')
   const record = value as Record<string, unknown>
   if (typeof record.deviceId !== 'string' || !/^[0-9a-f]{64}$/.test(record.deviceId)) throw new Error('Invalid trust record device id')
@@ -166,7 +166,7 @@ function decodeBytes(value: unknown, label: string): Uint8Array {
   return bytes
 }
 
-function corruptStore(file: string, error: unknown): NetworkError {
+function corruptStore(file: string, error: unknown): DNError {
   const reason = error instanceof Error ? error.message : String(error)
-  return new NetworkError('ENDPOINT_INVALID', `${path.resolve(file)}: ${reason}`, { cause: error })
+  return new DNError('ENDPOINT_INVALID', `${path.resolve(file)}: ${reason}`, { cause: error })
 }

@@ -1,31 +1,31 @@
 import type * as C from '../contracts/index.js'
-import { NetworkError } from '../errors.js'
+import { DNError } from '../errors.js'
 import type { ProviderRef, ProviderEntry, TransportEntry, TrustEntry, DiscoveryEntry, RegistryHooks } from './types.js'
-import type { IdentityService } from './identity.js'
-import type { DeviceDirectory } from './directory.js'
+import type { DNIdentityService } from './identity.js'
+import type { DNDeviceDirectory } from './directory.js'
 
-export class ProviderRegistry {
-  private readonly identity: IdentityService
-  private readonly directory: DeviceDirectory
-  private readonly limits: C.NetworkLimits
+export class DNProviderRegistry {
+  private readonly identity: DNIdentityService
+  private readonly directory: DNDeviceDirectory
+  private readonly limits: C.DNNetworkLimits
   private readonly discoveries = new Map<string, DiscoveryEntry>()
   private readonly trusts = new Map<string, TrustEntry>()
   private readonly transports = new Map<string, TransportEntry>()
-  private readonly endpoints = new Map<string, { generation: number; revision: number; values: readonly C.DeviceEndpoint[] }>()
+  private readonly endpoints = new Map<string, { generation: number; revision: number; values: readonly C.DNDeviceEndpoint[] }>()
   private readonly localEndpointListeners = new Set<() => void>()
   private hooks: RegistryHooks | undefined
   private started = false
   private stopped = false
   private readonly generations = new Map<string, number>()
 
-  constructor(identity: IdentityService, directory: DeviceDirectory, limits: C.NetworkLimits) {
+  constructor(identity: DNIdentityService, directory: DNDeviceDirectory, limits: C.DNNetworkLimits) {
     this.identity = identity
     this.directory = directory
     this.limits = limits
   }
 
   async start(hooks: RegistryHooks): Promise<void> {
-    if (this.stopped) throw new NetworkError('NETWORK_STOPPED', 'Provider registry is stopped')
+    if (this.stopped) throw new DNError('NETWORK_STOPPED', 'Provider registry is stopped')
     if (this.started) return
     this.hooks = hooks
     this.started = true
@@ -45,9 +45,9 @@ export class ProviderRegistry {
     this.localEndpointListeners.clear()
   }
 
-  registerDiscovery(provider: C.DiscoveryProvider): C.ProviderRegistration { return this.register('discovery', provider.name, provider) }
-  registerTrust(provider: C.TrustProvider): C.ProviderRegistration { return this.register('trust', provider.name, provider) }
-  registerTransport(provider: C.TransportProvider): C.ProviderRegistration { return this.register('transport', provider.name, provider) }
+  registerDiscovery(provider: C.DNDiscoveryProvider): C.DNProviderRegistration { return this.register('discovery', provider.name, provider) }
+  registerTrust(provider: C.DNTrustProvider): C.DNProviderRegistration { return this.register('trust', provider.name, provider) }
+  registerTransport(provider: C.DNTransportProvider): C.DNProviderRegistration { return this.register('transport', provider.name, provider) }
 
   getTrustProviders(): readonly TrustEntry[] { return [...this.trusts.values()].filter((entry) => entry.state === 'ready' && !entry.signal.aborted) }
   hasFailedTrustProvider(): boolean { return [...this.trusts.values()].some((entry) => entry.state === 'failed') }
@@ -56,7 +56,7 @@ export class ProviderRegistry {
     const map = this.mapFor(kind)
     return [...map.values()].some((entry) => entry.provider === provider && entry.state !== 'stopped' && entry.state !== 'failed')
   }
-  matchTransports(endpoint: C.DeviceEndpoint): readonly TransportEntry[] {
+  matchTransports(endpoint: C.DNDeviceEndpoint): readonly TransportEntry[] {
     return this.getTransports().filter((entry) => {
       if (entry.provider.type !== endpoint.transport) return false
       try { return entry.provider.canDial(endpoint) } catch { return false }
@@ -66,9 +66,9 @@ export class ProviderRegistry {
     const entry = this.getEntry(ref)
     return !!entry && entry.ref.generation === ref.generation && entry.state !== 'stopped' && entry.state !== 'failed' && !entry.signal.aborted
   }
-  getLocalEndpoints(): readonly C.DeviceEndpoint[] {
+  getLocalEndpoints(): readonly C.DNDeviceEndpoint[] {
     this.expireEndpoints(Date.now())
-    const values: C.DeviceEndpoint[] = []
+    const values: C.DNDeviceEndpoint[] = []
     for (const snapshot of this.endpoints.values()) values.push(...snapshot.values.map((endpoint) => cloneEndpoint(endpoint)))
     return values
   }
@@ -77,15 +77,15 @@ export class ProviderRegistry {
     return () => { this.localEndpointListeners.delete(listener) }
   }
 
-  private register<K extends ProviderRef['kind'], P extends C.DiscoveryProvider | C.TrustProvider | C.TransportProvider>(kind: K, name: string, provider: P): C.ProviderRegistration {
+  private register<K extends ProviderRef['kind'], P extends C.DNDiscoveryProvider | C.DNTrustProvider | C.DNTransportProvider>(kind: K, name: string, provider: P): C.DNProviderRegistration {
     if (typeof name !== 'string' || name.length === 0) throw new TypeError('Provider name must be non-empty')
     if (this.stopped) {
-      const ready = Promise.reject(new NetworkError('NETWORK_STOPPED', 'Provider registry is stopped'))
+      const ready = Promise.reject(new DNError('NETWORK_STOPPED', 'Provider registry is stopped'))
       ready.catch(() => {})
       return Object.assign(() => {}, { ready })
     }
     const map = this.mapFor(kind) as Map<string, ProviderEntry<P>>
-    if (map.has(name)) throw new NetworkError('PROVIDER_DUPLICATE', `Provider is already registered: ${name}`)
+    if (map.has(name)) throw new DNError('PROVIDER_DUPLICATE', `Provider is already registered: ${name}`)
     const generation = (this.generations.get(`${kind}:${name}`) ?? 0) + 1
     this.generations.set(`${kind}:${name}`, generation)
     const controller = new AbortController()
@@ -140,7 +140,7 @@ export class ProviderRegistry {
       } else {
         await (entry as TransportEntry).provider.start(this.createTransportContext(entry as TransportEntry))
       }
-      if (!this.isCurrent(ref)) throw new NetworkError('PROVIDER_FAILED', 'Provider was stopped during startup')
+      if (!this.isCurrent(ref)) throw new DNError('PROVIDER_FAILED', 'Provider was stopped during startup')
       entry.state = 'ready'
       if (ref.kind === 'trust' && this.hooks) await this.hooks.trustChanged().catch(() => {})
       entry.resolveReady()
@@ -177,20 +177,20 @@ export class ProviderRegistry {
       else if (ref.kind === 'transport') await (entry as TransportEntry).provider.stop()
     } catch (error) { recordFailure(error) }
     entry.state = 'stopped'
-    entry.rejectReady(new NetworkError('PROVIDER_UNAVAILABLE', `Provider stopped: ${ref.name}`))
+    entry.rejectReady(new DNError('PROVIDER_UNAVAILABLE', `Provider stopped: ${ref.name}`))
     const map = this.mapFor(ref.kind)
     if (map.get(ref.name) === entry) map.delete(ref.name)
     if (failure) throw failure
   }
-  private publishEndpoints(ref: ProviderRef, values: readonly C.DeviceEndpoint[]): C.Dispose {
+  private publishEndpoints(ref: ProviderRef, values: readonly C.DNDeviceEndpoint[]): C.Dispose {
     const entry = this.getEntry(ref)
     if (!entry || ref.kind !== 'transport') return () => {}
     const transport = (entry as TransportEntry).provider
     const checked = values.map((endpoint) => {
-      if (endpoint.transport !== transport.type) throw new NetworkError('ENDPOINT_INVALID', `Endpoint type does not match provider ${ref.name}`)
+      if (endpoint.transport !== transport.type) throw new DNError('ENDPOINT_INVALID', `Endpoint type does not match provider ${ref.name}`)
       return cloneEndpoint(endpoint)
     })
-    if (checked.length > this.limits.maxEndpointsPerDevice) throw new NetworkError('RESOURCE_LIMIT', 'Too many local endpoints')
+    if (checked.length > this.limits.maxEndpointsPerDevice) throw new DNError('RESOURCE_LIMIT', 'Too many local endpoints')
     const previous = this.endpoints.get(ref.name)
     const revision = (previous?.revision ?? 0) + 1
     this.endpoints.set(ref.name, { generation: ref.generation, revision, values: checked })
@@ -222,7 +222,7 @@ export class ProviderRegistry {
     if (changed) this.notifyLocalEndpoints()
   }
   private notifyLocalEndpoints(): void { for (const listener of [...this.localEndpointListeners]) { try { listener() } catch { /* observers are isolated */ } } }
-  private createDiscoveryContext(entry: DiscoveryEntry): C.DiscoveryContext {
+  private createDiscoveryContext(entry: DiscoveryEntry): C.DNDiscoveryContext {
     return {
       signal: entry.signal,
       localIdentity: this.identity.getIdentity(),
@@ -232,15 +232,15 @@ export class ProviderRegistry {
       remove: (deviceId) => { if (this.isCurrent(entry.ref)) this.directory.remove(entry.ref, deviceId) },
     }
   }
-  private createTransportContext(entry: TransportEntry): C.TransportContext {
+  private createTransportContext(entry: TransportEntry): C.DNTransportContext {
     return {
       signal: entry.signal,
       localIdentity: this.identity.getIdentity(),
       localKey: this.identity.getKeyHolder(),
       accept: (connection) => {
-        if (!this.isCurrent(entry.ref)) return Promise.reject(new NetworkError('PROVIDER_UNAVAILABLE', 'Transport provider is no longer active'))
+        if (!this.isCurrent(entry.ref)) return Promise.reject(new DNError('PROVIDER_UNAVAILABLE', 'Transport provider is no longer active'))
         const hooks = this.hooks
-        if (!hooks) return Promise.reject(new NetworkError('NOT_READY', 'Provider registry is not started'))
+        if (!hooks) return Promise.reject(new DNError('NOT_READY', 'Provider registry is not started'))
         return hooks.acceptConnection(entry, connection)
       },
       publishEndpoints: (endpoints) => this.publishEndpoints(entry.ref, endpoints),
@@ -248,9 +248,9 @@ export class ProviderRegistry {
   }
 }
 
-function cloneEndpoint(endpoint: C.DeviceEndpoint): C.DeviceEndpoint {
+function cloneEndpoint(endpoint: C.DNDeviceEndpoint): C.DNDeviceEndpoint {
   let address: string
-  try { address = JSON.stringify(endpoint.address) } catch (error) { throw new NetworkError('ENDPOINT_INVALID', 'Endpoint address cannot be serialized', { cause: error }) }
-  if (address === undefined || Buffer.byteLength(address, 'utf8') > 16 * 1024) throw new NetworkError('RESOURCE_LIMIT', 'Endpoint address is too large')
+  try { address = JSON.stringify(endpoint.address) } catch (error) { throw new DNError('ENDPOINT_INVALID', 'Endpoint address cannot be serialized', { cause: error }) }
+  if (address === undefined || Buffer.byteLength(address, 'utf8') > 16 * 1024) throw new DNError('RESOURCE_LIMIT', 'Endpoint address is too large')
   return { ...endpoint, address: JSON.parse(address) as unknown }
 }

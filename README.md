@@ -48,6 +48,8 @@ The right-hand column describes extension possibilities, not additional built-in
 
 ## The application API
 
+DeviceNet-owned primary classes and contracts use the `DN` prefix (`DNChannel`, `DNRuntime`, `DNTransportProvider`). The channel I/O contract is `DNChannelIO`, a Node.js `Duplex` type alias. Third-party networking types and the `createDeviceNetwork` factory retain their names. See the [naming and migration guide](docs/contributing/architecture.md#dn-命名与迁移).
+
 After the host configures, starts and authorizes the two devices, application code uses the same channel interface regardless of the selected transport.
 
 ```ts

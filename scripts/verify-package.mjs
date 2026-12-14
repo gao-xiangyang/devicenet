@@ -43,13 +43,16 @@ try {
   const utilities = JSON.stringify(pkg.name + '/utilities')
   writeFileSync(path.join(consumer, 'consumer.ts'), [
     'import { createDeviceNetwork, createMessageChannel, textCodec } from ' + spec,
-    'import type { Channel, DeviceNetworkRuntime, DiscoveryProvider, TrustProvider, TransportProvider } from ' + spec,
-    'import { FileIdentityStore, ManualDiscoveryProvider, LocalTrustProvider, TcpTransportProvider } from ' + builtins,
-    'import { ManualSignalingExchange, encodeDeviceQr, decodeDeviceQr } from ' + utilities,
-    'const network: DeviceNetworkRuntime = createDeviceNetwork({ identityStore: new FileIdentityStore("identity") })',
-    'function send(channel: Channel) { return createMessageChannel(channel, textCodec).send("hello") }',
-    'export type Providers = DiscoveryProvider | TrustProvider | TransportProvider',
-    'void [network, send, ManualDiscoveryProvider, LocalTrustProvider, TcpTransportProvider, ManualSignalingExchange, encodeDeviceQr, decodeDeviceQr]',
+    'import type { DNChannel, DNChannelIO, DNRuntime, DNDiscoveryProvider, DNTrustProvider, DNTransportProvider, DNTransportConnection, DNInboundChannel, DNInboundChannelHandler } from ' + spec,
+    'import { DNFileIdentityStore, DNManualDiscoveryProvider, DNLocalTrustProvider, DNTcpTransportProvider } from ' + builtins,
+    'import { DNManualSignalingExchange, encodeDeviceQr, decodeDeviceQr } from ' + utilities,
+    'const network: DNRuntime = createDeviceNetwork({ identityStore: new DNFileIdentityStore("identity") })',
+    'function send(channel: DNChannel) { return createMessageChannel(channel, textCodec).send("hello") }',
+    'export type Providers = DNDiscoveryProvider | DNTrustProvider | DNTransportProvider',
+    'export async function open(conn: DNTransportConnection): Promise<DNChannelIO> { return conn.openChannel("/test/1") }',
+    'export function bind(conn: DNTransportConnection, handler: DNInboundChannelHandler) { return conn.onChannel(handler) }',
+    'export type Inbound = DNInboundChannel',
+    'void [network, send, DNManualDiscoveryProvider, DNLocalTrustProvider, DNTcpTransportProvider, DNManualSignalingExchange, encodeDeviceQr, decodeDeviceQr]',
   ].join('\n') + '\n')
   execFileSync(process.execPath, [
     path.join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict',

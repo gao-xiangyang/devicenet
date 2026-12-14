@@ -1,12 +1,12 @@
-import type { IdentityKeyHolder } from '../contracts/device.js'
+import type { DNIdentityKeyHolder } from '../contracts/device.js'
 
-const nativeKeys = new WeakMap<IdentityKeyHolder, unknown>()
+const nativeKeys = new WeakMap<DNIdentityKeyHolder, unknown>()
 
-export function attachNativeKey(holder: IdentityKeyHolder, key: unknown): void {
+export function attachNativeKey(holder: DNIdentityKeyHolder, key: unknown): void {
   nativeKeys.set(holder, key)
 }
 
-export function consumeNativeKey<T>(holder: IdentityKeyHolder, consumer: (key: unknown) => T): T | undefined {
+export function consumeNativeKey<T>(holder: DNIdentityKeyHolder, consumer: (key: unknown) => T): T | undefined {
   const key = nativeKeys.get(holder)
   return key === undefined ? undefined : consumer(key)
 }

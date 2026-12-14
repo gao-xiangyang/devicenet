@@ -1,16 +1,16 @@
 /** Local explicit trust backed by a public-key-bound store. */
 import type * as C from '../../contracts/index.js'
-import { NetworkError } from '../../errors.js'
+import { DNError } from '../../errors.js'
 import { deriveDeviceId, PUBLIC_KEY_BYTES } from '../../internal/identity.js'
 
-export class LocalTrustProvider implements C.LocalTrust {
-  private readonly store: C.TrustStore
+export class DNLocalTrustProvider implements C.DNLocalTrust {
+  private readonly store: C.DNTrustStore
   readonly name: string
-  private readonly records = new Map<C.DeviceId, C.LocalTrustRecord>()
+  private readonly records = new Map<C.DeviceId, C.DNLocalTrustRecord>()
   private readonly listeners = new Set<(id?: C.DeviceId) => void>()
   private writeChain: Promise<void> = Promise.resolve()
   private initialized = false
-  constructor(store: C.TrustStore, name = 'local-trust') {
+  constructor(store: C.DNTrustStore, name = 'local-trust') {
     this.store = store
     this.name = name
   }
@@ -23,7 +23,7 @@ export class LocalTrustProvider implements C.LocalTrust {
       if (record.publicKey === undefined) throw new TypeError(`Trusted record ${record.deviceId} is missing a public key`)
       if (record.publicKey.length !== PUBLIC_KEY_BYTES) throw new TypeError('Trusted public key must be 32 bytes')
       if (deriveDeviceId(record.publicKey) !== record.deviceId) {
-        throw new NetworkError('IDENTITY_MISMATCH', `Trusted public key does not match device id ${record.deviceId}`)
+        throw new DNError('IDENTITY_MISMATCH', `Trusted public key does not match device id ${record.deviceId}`)
       }
       this.records.set(record.deviceId, copyRecord(record))
     }
@@ -34,7 +34,7 @@ export class LocalTrustProvider implements C.LocalTrust {
     validateDeviceId(id)
     if (publicKey === undefined) throw new TypeError('Local trust requires a public key')
     if (publicKey.length !== PUBLIC_KEY_BYTES) throw new TypeError('Trusted public key must be 32 bytes')
-    if (deriveDeviceId(publicKey) !== id) throw new NetworkError('IDENTITY_MISMATCH', 'Trusted public key does not match device id')
+    if (deriveDeviceId(publicKey) !== id) throw new DNError('IDENTITY_MISMATCH', 'Trusted public key does not match device id')
     await this.enqueue(async () => {
       const next = new Map(this.records)
       next.set(id, { deviceId: id, publicKey: Uint8Array.from(publicKey) })
@@ -57,7 +57,7 @@ export class LocalTrustProvider implements C.LocalTrust {
       this.notify(id)
     })
   }
-  authorize(peer: C.DeviceIdentity, _context: C.TrustContext): C.TrustDecision {
+  authorize(peer: C.DNDeviceIdentity, _context: C.DNTrustContext): C.DNTrustDecision {
     this.assertInitialized()
     const record = this.records.get(peer.id)
     if (!record) return { kind: 'not-applicable' }
@@ -83,7 +83,7 @@ export class LocalTrustProvider implements C.LocalTrust {
     }
   }
   private assertInitialized(): void {
-    if (!this.initialized) throw new NetworkError('NOT_READY', 'Local trust provider is not initialized')
+    if (!this.initialized) throw new DNError('NOT_READY', 'Local trust provider is not initialized')
   }
 }
 
@@ -93,6 +93,6 @@ function validateDeviceId(id: C.DeviceId): void {
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, index) => byte === b[index])
 }
-function copyRecord(record: C.LocalTrustRecord): C.LocalTrustRecord {
+function copyRecord(record: C.DNLocalTrustRecord): C.DNLocalTrustRecord {
   return { deviceId: record.deviceId, publicKey: Uint8Array.from(record.publicKey!) }
 }

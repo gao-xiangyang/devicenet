@@ -12,10 +12,10 @@ export interface DialOptions {
   readonly timeoutMs?: number
 }
 /** Callable disposer; ready rejects on failed/cancelled registration. */
-export interface ProviderRegistration extends Dispose {
+export interface DNProviderRegistration extends Dispose {
   readonly ready: Promise<void>
 }
-export type NetworkErrorCode =
+export type DNErrorCode =
   | 'NOT_READY' | 'NETWORK_STOPPED' | 'PROVIDER_DUPLICATE'
   | 'PROVIDER_NOT_READY' | 'PROVIDER_UNAVAILABLE' | 'PROVIDER_FAILED'
   | 'DEVICE_NOT_FOUND' | 'NO_ENDPOINT' | 'ENDPOINT_INVALID'
@@ -25,10 +25,10 @@ export type NetworkErrorCode =
   | 'BINDING_REJECTED' | 'PROTOCOL_DUPLICATE' | 'PROTOCOL_UNSUPPORTED'
   | 'CHANNEL_CLOSED' | 'CHANNEL_REJECTED' | 'CHANNEL_BUSY'
   | 'FRAME_INVALID' | 'MESSAGE_TOO_LARGE' | 'RESOURCE_LIMIT' | 'CANCELLED'
-export interface NetworkFailure {
-  readonly code: NetworkErrorCode
+export interface DNNetworkFailure {
+  readonly code: DNErrorCode
   readonly message: string // sanitized diagnostic; never serialize secrets/stack
 }
 export type CloseInfo =
   | { readonly kind: 'normal' }
-  | { readonly kind: 'aborted'; readonly error: NetworkFailure }
+  | { readonly kind: 'aborted'; readonly error: DNNetworkFailure }

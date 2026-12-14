@@ -24,6 +24,9 @@ test('Core import is independent of concrete networking libraries', async () => 
     const core = await import(packageName)
     assert.equal(typeof core.createDeviceNetwork, 'function')
     assert.equal(typeof core.createMessageChannel, 'function')
+    assert.equal(typeof core.DNError, 'function')
+    assert.equal(new core.DNError('CHANNEL_CLOSED', 'test').name, 'DNError')
+    assert.equal('NetworkError' in core, false)
   } finally {
     hooks.deregister()
   }
@@ -34,12 +37,12 @@ test('Core import is independent of concrete networking libraries', async () => 
 test('installed SDK performs authenticated TCP communication', { timeout: 60_000 }, async () => {
   const { createDeviceNetwork, createMessageChannel, textCodec } = await import(packageName)
   const {
-    FileIdentityStore, FileManualDeviceStore, FileTrustStore,
-    ManualDiscoveryProvider, LocalTrustProvider, TcpTransportProvider,
-    MdnsDiscoveryProvider, RelayTransportProvider, WebRtcTransportProvider,
+    DNFileIdentityStore, DNFileManualDeviceStore, DNFileTrustStore,
+    DNManualDiscoveryProvider, DNLocalTrustProvider, DNTcpTransportProvider,
+    DNMdnsDiscoveryProvider, DNRelayTransportProvider, DNWebRTCTransportProvider,
   } = await import(packageName + '/builtins')
-  const { ManualSignalingExchange, encodeDeviceQr, decodeDeviceQr } = await import(packageName + '/utilities')
-  for (const exported of [MdnsDiscoveryProvider, RelayTransportProvider, WebRtcTransportProvider, ManualSignalingExchange]) {
+  const { DNManualSignalingExchange, encodeDeviceQr, decodeDeviceQr } = await import(packageName + '/utilities')
+  for (const exported of [DNMdnsDiscoveryProvider, DNRelayTransportProvider, DNWebRTCTransportProvider, DNManualSignalingExchange]) {
     assert.equal(typeof exported, 'function')
   }
 
@@ -48,17 +51,17 @@ test('installed SDK performs authenticated TCP communication', { timeout: 60_000
   async function createDevice(name) {
     const dir = path.join(directory, name)
     await mkdir(dir)
-    const manual = new ManualDiscoveryProvider(new FileManualDeviceStore(path.join(dir, 'devices.json')))
-    const localTrust = new LocalTrustProvider(new FileTrustStore(path.join(dir, 'trust.json')))
+    const manual = new DNManualDiscoveryProvider(new DNFileManualDeviceStore(path.join(dir, 'devices.json')))
+    const localTrust = new DNLocalTrustProvider(new DNFileTrustStore(path.join(dir, 'trust.json')))
     await localTrust.init()
     const network = createDeviceNetwork({
-      identityStore: new FileIdentityStore(path.join(dir, 'identity.key')),
+      identityStore: new DNFileIdentityStore(path.join(dir, 'identity.key')),
       manualDiscovery: manual, localTrust,
     })
     runtimes.push(network)
     network.registerDiscovery(manual)
     network.registerTrust(localTrust)
-    network.registerTransport(new TcpTransportProvider({
+    network.registerTransport(new DNTcpTransportProvider({
       name: 'tcp', type: 'tcp',
       listen: { host: '127.0.0.1', port: 0 }, advertiseHosts: ['127.0.0.1'],
       capabilities: { multiplex: true, dedicated: true },
@@ -100,7 +103,7 @@ test('installed SDK performs authenticated TCP communication', { timeout: 60_000
     await assert.rejects(a.openChannel(b.localIdentity.id, protocol, { transport: 'tcp', timeoutMs: 5_000 }),
       { code: 'TRUST_DENIED' })
     assert.equal(admitted, 0)
-    // A mismatching identity/public-key pair must be rejected by LocalTrust.
+    // A mismatching identity/public-key pair must be rejected by DNLocalTrust.
     await assert.rejects(b.trust(a.localIdentity.id, b.localIdentity.publicKey), { code: 'IDENTITY_MISMATCH' })
     await b.trust(a.localIdentity.id, a.localIdentity.publicKey)
 

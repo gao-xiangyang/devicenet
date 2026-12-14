@@ -25,7 +25,7 @@ DeviceNet 将这些共性能力抽离出来。用户的应用运行在每台设�
 | 问题 | DeviceNet 的能力 | 现有内置实现 |
 | --- | --- | --- |
 | 怎样找到另一台设备，并知道可用地址？ | Discovery（设备发现） | 手工描述、mDNS |
-| 怎样决定这台设备能不能和本机通信？ | Trust（设备授权） | LocalTrust |
+| 怎样决定这台设备能不能和本机通信？ | Trust（设备授权） | DNLocalTrust |
 | 怎样实际建立可靠的数据连接？ | Transport（传输） | TCP、WebRTC、Circuit Relay v2 |
 
 DeviceNet 的设计不是将它们绑定成一套固定方案。它们是三类平等、独立的 Provider，既可以使用内置实现，也可以分别替换或增加外部实现。

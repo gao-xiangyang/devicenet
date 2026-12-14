@@ -13,7 +13,7 @@ DeviceNet 统一的是应用使用设备网络的方式，而不是所有网络�
 ```text
 Application protocols (sessions, files, tools, custom data)
                            |
-                DeviceNetwork API
+                DNDeviceNetwork API
                            |
                     DeviceNet Core
                            |
@@ -98,7 +98,7 @@ DeviceNet 的关键取舍是把具体网络技术放在 Transport 内，而不�
 | WebRTC | werift、ICE、DTLS、DataChannel | 当前单通道独占；目标为一个 PeerConnection 承载多个独立 DataChannel |
 | 外部实现 | 接入方选择兼容的成熟网络组件 | 按实际能力声明 |
 
-每个 TransportProvider 通过同一契约返回 TransportConnection。当前 SPI 使用 openStream/onStream 与 ByteChannel 交换底层双向字节承载，但这不意味着业务 Channel 必须等同于 Stream：Provider 可以直接适配独占连接、适配底层原生 Stream/DataChannel，也可以在连接上实现带 Channel ID 的帧复用。Core 不要求第三方连接先转换成 libp2p Stream，也不为了形式统一额外建设 NAT 引擎。详见[统一 Channel 模型](channel-model.md)。
+每个 DNTransportProvider 通过同一契约返回 DNTransportConnection。当前 SPI 使用 openChannel/onChannel 与 DNChannelIO 交换底层双向字节承载，但这不意味着业务 Channel 必须等同于 Stream：Provider 可以直接适配独占连接、适配底层原生 Stream/DataChannel，也可以在连接上实现带 Channel ID 的帧复用。Core 不要求第三方连接先转换成 libp2p Stream，也不为了形式统一额外建设 NAT 引擎。详见[统一 Channel 模型](channel-model.md)。
 
 具体网络库自己处理监听、拨号、打洞、信令、身份绑定以及多路复用等实现细节。外部安全网络的适配必须遵守真实身份绑定、双端准入、资源释放和可靠字节通道契约。当前实验性 upgradeDuplex 不提供可无条件使用的安全传输。
 
@@ -115,7 +115,7 @@ Connection 是两个设备之间经过身份认证、由 Core 管理的逻辑连
 - 绑定一个原生 DataChannel；
 - 通过带 Channel ID 的数据帧，在共享连接上实现逻辑分流、独立队列和调度。
 
-因此，实体连接独占和虚拟通道复用不是两种业务类型，而是同一个 Channel 的不同 Binding 实现。虚拟通道也不必一定由 Stream 实现；只要底层提供双向数据承载，并且两端共同实现帧编码、分发、生命周期及所需的可靠性语义，就可以采用数据包/消息帧复用。UDP 等不保证可靠有序的底层协议，必须补齐这些能力才能满足当前 ByteChannel 契约。
+因此，实体连接独占和虚拟通道复用不是两种业务类型，而是同一个 Channel 的不同 Binding 实现。虚拟通道也不必一定由 Stream 实现；只要底层提供双向数据承载，并且两端共同实现帧编码、分发、生命周期及所需的可靠性语义，就可以采用数据包/消息帧复用。UDP 等不保证可靠有序的底层协议，必须补齐这些能力才能满足当前 DNChannelIO 契约。
 
 ![Shared and dedicated channels across two devices](images/channels.svg)
 
@@ -166,9 +166,9 @@ sequenceDiagram
     Note over NetA,NetB: Reuse a suitable connection or establish an authenticated one
     NetA->>NetB: Request application channel
     Note over NetA,NetB: Enforce current authorization and protocol admission
-    NetB-->>NetA: Channel accepted
+    NetB-->>NetA: DNChannel accepted
     NetB->>AppB: Invoke handler
-    NetA-->>AppA: Channel
+    NetA-->>AppA: DNChannel
     AppA<<->>AppB: Bidirectional application bytes
 ```
 
@@ -178,7 +178,7 @@ sequenceDiagram
 
 当前公共 Channel 契约是可靠、有序、全双工、有界缓冲并支持半关闭的字节流接口。底层可以是直接连接、Stream、DataChannel 适配器或帧复用器；Channel 不强制使用 JSON、RPC 或特定消息框架。
 
-应用可以自行定义文件头、请求与响应、流式事件等。需要消息边界时，可以使用内置的可选 MessageChannel、textCodec、jsonCodec，也可以使用自己的编码协议。原始 read 的边界与 write 的次数无关；发送成功也不等于远端业务处理完成。
+应用可以自行定义文件头、请求与响应、流式事件等。需要消息边界时，可以使用内置的可选 DNMessageChannel、textCodec、jsonCodec，也可以使用自己的编码协议。原始 read 的边界与 write 的次数无关；发送成功也不等于远端业务处理完成。
 
 连接、通道及网络事件查询用于界面状态、诊断和资源管理。具体内部实现与维护约束见 [贡献者内部架构](../contributing/architecture.md)。
 

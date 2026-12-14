@@ -1,12 +1,12 @@
 import type { DeviceId, Direction, Dispose, TransportType } from './common.js'
-import type { DeviceIdentity } from './device.js'
+import type { DNDeviceIdentity } from './device.js'
 
-export type TrustDecision =
+export type DNTrustDecision =
   | { readonly kind: 'allow'; readonly expiresAt?: number }
   | { readonly kind: 'deny'; readonly reason?: string }
   | { readonly kind: 'unknown' }
   | { readonly kind: 'not-applicable' }
-export interface TrustContext {
+export interface DNTrustContext {
   readonly direction: Direction // direction of connection establishment, not individual stream
   readonly transportType: TransportType // wire compatibility family/version
   readonly providerName: string // local registration name
@@ -14,22 +14,22 @@ export interface TrustContext {
   readonly sourceIds: readonly string[]
   readonly signal: AbortSignal
 }
-export interface TrustProvider {
+export interface DNTrustProvider {
   /** Stable name for the same policy authority. Do not reuse for unrelated authority. */
   readonly name: string
-  authorize(peer: DeviceIdentity, context: TrustContext): TrustDecision | Promise<TrustDecision>
+  authorize(peer: DNDeviceIdentity, context: DNTrustContext): DNTrustDecision | Promise<DNTrustDecision>
   onChanged?(listener: (deviceId?: DeviceId) => void): Dispose
 }
 
-export interface LocalTrustRecord {
+export interface DNLocalTrustRecord {
   readonly deviceId: DeviceId
   readonly publicKey?: Uint8Array
 }
-export interface TrustStore {
-  loadLocal(): Promise<readonly LocalTrustRecord[]>
-  saveLocal(records: readonly LocalTrustRecord[]): Promise<void>
+export interface DNTrustStore {
+  loadLocal(): Promise<readonly DNLocalTrustRecord[]>
+  saveLocal(records: readonly DNLocalTrustRecord[]): Promise<void>
 }
-export interface LocalTrust extends TrustProvider {
+export interface DNLocalTrust extends DNTrustProvider {
   trust(deviceId: DeviceId, publicKey?: Uint8Array): Promise<void>
   revoke(deviceId: DeviceId): Promise<void>
 }

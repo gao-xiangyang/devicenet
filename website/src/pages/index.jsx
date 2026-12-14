@@ -7,7 +7,7 @@ import styles from './index.module.css'
 
 const capabilities = [
   ['Discovery', '发现设备', 'Manual / mDNS', '接入自己的设备目录、HTTP API 或 MQTT。'],
-  ['Trust', '授权设备', 'LocalTrust', '接入自己的账户授权或企业安全策略。'],
+  ['Trust', '授权设备', 'DNLocalTrust', '接入自己的账户授权或企业安全策略。'],
   ['Transport', '建立连接', 'TCP / WebRTC / Relay', '接入兼容的安全隧道或其他网络实现。'],
 ]
 

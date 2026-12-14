@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, timingSafeEqual, type KeyObject } from 'node:crypto'
 import type * as C from '../contracts/index.js'
-import { NetworkError } from '../errors.js'
+import { DNError } from '../errors.js'
 import { attachNativeKey } from './native-identity.js'
 
 /** Raw Ed25519 public key length. The public contract carries only these bytes, never DER. */
@@ -25,16 +25,16 @@ function isCanonicalPublicKey(publicKey: Uint8Array): boolean {
 /** Accepts only a non-empty PKCS#8 DER Ed25519 private key; anything else is a failed store. */
 function parseStored(serialized: Uint8Array): KeyObject {
   if (serialized.length === 0) {
-    throw new NetworkError('PROVIDER_FAILED', 'Stored identity file is empty')
+    throw new DNError('PROVIDER_FAILED', 'Stored identity file is empty')
   }
   let privateKey: KeyObject
   try {
     privateKey = createPrivateKey({ key: Buffer.from(serialized), format: 'der', type: 'pkcs8' })
   } catch {
-    throw new NetworkError('PROVIDER_FAILED', 'Stored identity key cannot be parsed')
+    throw new DNError('PROVIDER_FAILED', 'Stored identity key cannot be parsed')
   }
   if (privateKey.asymmetricKeyType !== 'ed25519') {
-    throw new NetworkError('PROVIDER_FAILED', 'Stored identity key is not Ed25519')
+    throw new DNError('PROVIDER_FAILED', 'Stored identity key is not Ed25519')
   }
   return privateKey
 }
@@ -43,18 +43,18 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, index) => byte === b[index])
 }
 
-export class IdentityService {
-  private readonly store: C.IdentityStore
-  private identity: C.DeviceIdentity | undefined
-  private keyHolder: C.IdentityKeyHolder | undefined
+export class DNIdentityService {
+  private readonly store: C.DNIdentityStore
+  private identity: C.DNDeviceIdentity | undefined
+  private keyHolder: C.DNIdentityKeyHolder | undefined
   private privateKey: KeyObject | undefined
   private initializing: Promise<void> | undefined
   private disposed = false
-  constructor(store: C.IdentityStore) { this.store = store }
+  constructor(store: C.DNIdentityStore) { this.store = store }
   /** Loads the stored identity or creates one. A key that cannot be persisted fails init rather than silently changing the device id later. */
   init(): Promise<void> {
     if (this.identity) return Promise.resolve()
-    if (this.disposed) return Promise.reject(new NetworkError('NETWORK_STOPPED', 'IdentityService is disposed'))
+    if (this.disposed) return Promise.reject(new DNError('NETWORK_STOPPED', 'DNIdentityService is disposed'))
     this.initializing ??= this.initialize().finally(() => { this.initializing = undefined })
     return this.initializing
   }
@@ -72,7 +72,7 @@ export class IdentityService {
     }
     // The store is the only authority on which key survives, so re-read and use whatever is there.
     const settled = await this.store.load()
-    if (!settled?.length) throw new NetworkError('PROVIDER_FAILED', 'Identity store did not return the newly saved key')
+    if (!settled?.length) throw new DNError('PROVIDER_FAILED', 'Identity store did not return the newly saved key')
     const persisted = settled
     this.adopt(bytesEqual(persisted, serialized) ? created : parseStored(persisted))
   }
@@ -83,11 +83,11 @@ export class IdentityService {
     const raw = new Uint8Array(publicKey.export({ type: 'spki', format: 'der' }).subarray(-PUBLIC_KEY_BYTES))
     this.identity = { id: deriveDeviceId(raw), publicKey: raw }
     this.privateKey = privateKey
-    const keyHolder: C.IdentityKeyHolder = {
+    const keyHolder: C.DNIdentityKeyHolder = {
       // Reads the field on every call so dispose() takes effect for already-issued holders.
       sign: async (data: Uint8Array): Promise<Uint8Array> => {
         const key = this.privateKey
-        if (!key) throw new NetworkError('NETWORK_STOPPED', 'IdentityService is disposed')
+        if (!key) throw new DNError('NETWORK_STOPPED', 'DNIdentityService is disposed')
         return Uint8Array.from(sign(null, data, key))
       },
     }
@@ -95,24 +95,24 @@ export class IdentityService {
     attachNativeKey(keyHolder, privateKey)
   }
   /** Returns a defensive copy of the public identity. */
-  getIdentity(): C.DeviceIdentity {
+  getIdentity(): C.DNDeviceIdentity {
     const current = this.identity
-    if (!current) throw new NetworkError('NOT_READY', 'IdentityService is not initialized')
+    if (!current) throw new DNError('NOT_READY', 'DNIdentityService is not initialized')
     return { id: current.id, publicKey: Uint8Array.from(current.publicKey) }
   }
   /** Only the trusted transport context receives the signer. */
-  getKeyHolder(): C.IdentityKeyHolder {
-    if (!this.keyHolder) throw new NetworkError('NOT_READY', 'IdentityService is not initialized')
+  getKeyHolder(): C.DNIdentityKeyHolder {
+    if (!this.keyHolder) throw new DNError('NOT_READY', 'DNIdentityService is not initialized')
     return this.keyHolder
   }
   /** Validates the canonical public key and its binding to the device id; transport-specific ids are never accepted. */
-  validateIdentity(identity: C.DeviceIdentity): C.DeviceIdentity {
+  validateIdentity(identity: C.DNDeviceIdentity): C.DNDeviceIdentity {
     if (!identity || !isCanonicalPublicKey(identity.publicKey)) {
-      throw new TypeError('DeviceIdentity.publicKey must be 32 raw bytes')
+      throw new TypeError('DNDeviceIdentity.publicKey must be 32 raw bytes')
     }
     this.validateDeviceId(identity.id)
     if (identity.id !== deriveDeviceId(identity.publicKey)) {
-      throw new NetworkError('IDENTITY_MISMATCH', 'Device id is not derived from the public key')
+      throw new DNError('IDENTITY_MISMATCH', 'DNDevice id is not derived from the public key')
     }
     return { id: identity.id, publicKey: Uint8Array.from(identity.publicKey) }
   }
@@ -122,13 +122,13 @@ export class IdentityService {
     }
   }
   /** Rejects identity/public key mismatch after actual provider authentication. */
-  assertExpected(actual: C.DeviceIdentity, expectedId: C.DeviceId, expectedPublicKey?: Uint8Array): void {
+  assertExpected(actual: C.DNDeviceIdentity, expectedId: C.DeviceId, expectedPublicKey?: Uint8Array): void {
     const verified = this.validateIdentity(actual)
     const keyMatches = expectedPublicKey === undefined
       || (expectedPublicKey.length === verified.publicKey.length
         && timingSafeEqual(Buffer.from(verified.publicKey), Buffer.from(expectedPublicKey)))
     if (verified.id !== expectedId || !keyMatches) {
-      throw new NetworkError('IDENTITY_MISMATCH', 'Authenticated identity does not match the expected device')
+      throw new DNError('IDENTITY_MISMATCH', 'Authenticated identity does not match the expected device')
     }
   }
   /** Releases key handles; private material is never exposed. */

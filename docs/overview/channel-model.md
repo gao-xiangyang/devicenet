@@ -4,6 +4,8 @@
 
 ## 核心结论
 
+代码中的公共业务接口命名为 `DNChannel`，Core 实现为 `DNManagedChannel`，传输侧 I/O 契约为 `DNChannelIO`（Node.js `Duplex` 类型别名）。`DNTransportConnection` 通过 `openChannel()` / `onChannel()` 提供该 I/O 契约。本文仍使用 Channel、Connection、Transport 表达领域概念，不将代码前缀视为额外架构层。自有类命名与旧 API 迁移见[内部架构](../contributing/architecture.md#dn-命名与迁移)。
+
 **Channel 是面向业务的统一逻辑通信对象；Stream、DataChannel、Socket 和数据帧只是它可能使用的底层承载方式。**
 
 业务层只使用同一种 Channel API。不同 Transport 可以用不同机制实现 Channel，但必须满足相同的公共契约。实体连接独占和虚拟通道复用是不同的绑定方式，不是两种不同的业务类型。
@@ -29,9 +31,9 @@ Channel 与 Stream 不是同义词。Stream 是一种底层承载；Channel 是�
 一个业务 Channel 使用一个独占 Connection 的数据承载。
 
 ```text
-Channel A ─── Connection A
-Channel B ─── Connection B
-Channel C ─── Connection C
+DNChannel A ─── Connection A
+DNChannel B ─── Connection B
+DNChannel C ─── Connection C
 ```
 
 这适用于底层不提供多路复用、或业务明确要求连接隔离的 Transport。Channel 仍然是统一的 Channel 类型，只是与 Connection 一对一绑定。
@@ -44,9 +46,9 @@ Channel C ─── Connection C
 
 ```text
 Connection
-  ├── Stream / DataChannel A ─── Channel A
-  ├── Stream / DataChannel B ─── Channel B
-  └── Stream / DataChannel C ─── Channel C
+  ├── Stream / DataChannel A ─── DNChannel A
+  ├── Stream / DataChannel B ─── DNChannel B
+  └── Stream / DataChannel C ─── DNChannel C
 ```
 
 典型实现：
@@ -72,20 +74,20 @@ Connection
   └── Frame { channelId: C, payload: ... }
 
 Receiver
-  ├── channelId A → Channel A
-  ├── channelId B → Channel B
-  └── channelId C → Channel C
+  ├── channelId A → DNChannel A
+  ├── channelId B → DNChannel B
+  └── channelId C → DNChannel C
 ```
 
 Frame Mux 负责编码、解码、通道分发、每通道缓冲与关闭语义。Scheduler 可以在写入底层承载之前按通道队列调度数据。它可以建立在 TCP、WebSocket、单条 WebRTC DataChannel 或其他双向消息/数据承载之上。
 
 因此，虚拟通道不必一定通过 Stream 实现。只要两端共同实现相同的帧协议和生命周期语义，底层就可以承载多个逻辑 Channel。
 
-但“可以分流”不等于“自动具备可靠字节流”。当前 DeviceNet Channel 契约要求可靠、有序、全双工、有界缓冲并支持半关闭。若底层是原始 UDP 等不保证可靠、有序的协议，适配层必须补齐必要的分片、重组、序号、重传、去重、流量控制和关闭语义；否则它不符合当前 ByteChannel 契约。
+但“可以分流”不等于“自动具备可靠字节流”。当前 DeviceNet Channel 契约要求可靠、有序、全双工、有界缓冲并支持半关闭。若底层是原始 UDP 等不保证可靠、有序的协议，适配层必须补齐必要的分片、重组、序号、重传、去重、流量控制和关闭语义；否则它不符合当前 DNChannelIO 契约。
 
 ## 3. 对外 Channel 契约
 
-当前公共 `Channel` 提供：
+当前公共 `DNChannel` 提供：
 
 - `id / deviceId / protocol / group / connectionId / state` 等身份与诊断信息；
 - `read()` / `write()` 双向字节读写；
@@ -94,7 +96,7 @@ Frame Mux 负责编码、解码、通道分发、每通道缓冲与关闭语义�
 - `abort()` 异常终止；
 - `closed` 生命周期结果。
 
-当前契约是可靠、有序、全双工、有界缓冲的字节流。一次 `write` 不对应一次 `read`；底层 DataChannel 的消息边界也不等同于业务消息边界。需要消息边界时，使用可选的 MessageChannel/Codec 或业务自己的 framing。
+当前契约是可靠、有序、全双工、有界缓冲的字节流。一次 `write` 不对应一次 `read`；底层 DataChannel 的消息边界也不等同于业务消息边界。需要消息边界时，使用可选的 DNMessageChannel/Codec 或业务自己的 framing。
 
 不同 Adapter 必须把底层差异收敛到上述契约：
 
@@ -150,7 +152,7 @@ Channel 未来能否在 Connection 之间迁移，是独立的恢复/迁移能�
 | Packet Mux | 统一 Channel 抽象允许此实现方式，但当前没有独立通用 Packet Mux Provider |
 | Channel 优先级调度 | 当前公共 API 未提供 QoS/priority 保证 |
 
-后续实现 WebRTC 多通道时，应在连接级身份认证完成后复用同一个 PeerConnection，为每条业务 Channel 创建独立 DataChannel，并将每条 DataChannel 适配成同一种 ByteChannel。新通道不应重新执行初始 Offer/Answer、ICE 和 DTLS 握手。每条通道仍需独立完成 protocol admission。
+后续实现 WebRTC 多通道时，应在连接级身份认证完成后复用同一个 PeerConnection，为每条业务 Channel 创建独立 DataChannel，并将每条 DataChannel 适配成同一种 DNChannelIO。新通道不应重新执行初始 Offer/Answer、ICE 和 DTLS 握手。每条通道仍需独立完成 protocol admission。
 
 ## 8. 实现与评审规则
 

@@ -2,7 +2,7 @@
 
 ## 装配与启动
 
-创建 Runtime 时传入 identityStore。内置 Manual/LocalTrust 如需要 runtime.addDevice/trust 管理方法，应将同一实例传入 CoreOptions 并注册。LocalTrust 需要先 init。
+创建 Runtime 时传入 identityStore。内置 Manual/DNLocalTrust 如需要 runtime.addDevice/trust 管理方法，应将同一实例传入 DNCoreOptions 并注册。DNLocalTrust 需要先 init。
 
 ```js
 const registration = network.registerTransport(provider)
@@ -32,10 +32,10 @@ await unsubscribe()
 | channel-opened / channel-closed | 业务通道状态 |
 | provider-error | Provider 异常 |
 
-事件类型以 `NetworkEvent` 为准。早期启动事件可能发生在 Runtime ready 之前，查询接口在 ready 后使用。事件中的信任状态是评估摘要，不代表实际所有上下文都已授权。Channel 与 Connection 生命周期相互区分：关闭一条共享连接上的 Channel 不应关闭同连接的其他 Channel；关闭 Connection 或安全上下文失效时，其所有 Channel 都应结束。
+事件类型以 `DNNetworkEvent` 为准。早期启动事件可能发生在 Runtime ready 之前，查询接口在 ready 后使用。事件中的信任状态是评估摘要，不代表实际所有上下文都已授权。Channel 与 Connection 生命周期相互区分：关闭一条共享连接上的 Channel 不应关闭同连接的其他 Channel；关闭 Connection 或安全上下文失效时，其所有 Channel 都应结束。
 
 ## 错误处理
 
-使用公共 NetworkError，并按 code 区分错误。DEVICE_NOT_FOUND/NO_ENDPOINT 应检查描述及发现；CONNECT_TIMEOUT/CONNECTION_LOST 检查网络和期限；IDENTITY_MISMATCH/TRUST_DENIED/TRUST_EXPIRED 不应自动降级绕过安全；PROTOCOL_UNSUPPORTED 检查对端是否注册对应协议；RESOURCE_LIMIT 检查并发与缓冲预算。
+使用公共 DNError，并按 code 区分错误。DEVICE_NOT_FOUND/NO_ENDPOINT 应检查描述及发现；CONNECT_TIMEOUT/CONNECTION_LOST 检查网络和期限；IDENTITY_MISMATCH/TRUST_DENIED/TRUST_EXPIRED 不应自动降级绕过安全；PROTOCOL_UNSUPPORTED 检查对端是否注册对应协议；RESOURCE_LIMIT 检查并发与缓冲预算。
 
-openChannel 支持 signal 与 timeoutMs。应用取消或退出后应清理业务读写和订阅；不依赖自动重连、消息重试或业务重放。CoreOptions.limits 可以限制连接、Channel、待写/待读缓冲、拨号及授权等，具体字段见 API。
+openChannel 支持 signal 与 timeoutMs。应用取消或退出后应清理业务读写和订阅；不依赖自动重连、消息重试或业务重放。DNCoreOptions.limits 可以限制连接、Channel、待写/待读缓冲、拨号及授权等，具体字段见 API。

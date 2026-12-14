@@ -1,1 +1,1 @@
-export type { SignalingJson, SignalingMessage, SignalingMessageInput, SignalingMessageType, SignalingExchange, ManualSignalingExchangeOptions } from './manual.js'
+export type { DNSignalingJson, DNSignalingMessage, DNSignalingMessageInput, DNSignalingMessageType, DNSignalingExchange, DNManualSignalingExchangeOptions } from './manual.js'

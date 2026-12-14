@@ -1,11 +1,11 @@
-import type { DeviceId, ProtocolId, TransportType, Direction, ConnectionUsage, CloseInfo, NetworkFailure, Dispose, ProviderRegistration, DialOptions } from './common.js'
-import type { Device, DeviceState, DeviceIdentity, DeviceEndpoint, DeviceAdvertisement, IdentityStore } from './device.js'
-import type { DiscoveryProvider, ManualDiscovery } from './discovery.js'
-import type { TrustProvider, LocalTrust } from './trust.js'
-import type { TransportProvider } from './transport.js'
-import type { Channel, ChannelOptions, ChannelInfo, ChannelHandler } from './channel.js'
+import type { DeviceId, ProtocolId, TransportType, Direction, ConnectionUsage, CloseInfo, DNNetworkFailure, Dispose, DNProviderRegistration, DialOptions } from './common.js'
+import type { DNDevice, DNDeviceState, DNDeviceIdentity, DNDeviceEndpoint, DNDeviceAdvertisement, DNIdentityStore } from './device.js'
+import type { DNDiscoveryProvider, DNManualDiscovery } from './discovery.js'
+import type { DNTrustProvider, DNLocalTrust } from './trust.js'
+import type { DNTransportProvider } from './transport.js'
+import type { DNChannel, DNChannelOptions, DNChannelInfo, DNChannelHandler } from './channel.js'
 
-export interface ConnectionInfo {
+export interface DNConnectionInfo {
   readonly id: string
   readonly deviceId: DeviceId
   readonly transport: string // local instance name
@@ -15,62 +15,62 @@ export interface ConnectionInfo {
   readonly usage: ConnectionUsage | 'pending'
   readonly group?: string
   readonly trustExpiresAt?: number
-  readonly path?: ConnectionPathInfo
+  readonly path?: DNConnectionPathInfo
 }
-export interface ConnectionPathInfo {
+export interface DNConnectionPathInfo {
   readonly kind: 'direct' | 'relay' | 'unknown'
   readonly mechanism?: string
 }
-export type NetworkEvent =
-  | { readonly type: 'device-updated'; readonly device: Device }
+export type DNNetworkEvent =
+  | { readonly type: 'device-updated'; readonly device: DNDevice }
   | { readonly type: 'device-removed'; readonly deviceId: DeviceId }
-  | { readonly type: 'local-endpoints-updated'; readonly endpoints: readonly DeviceEndpoint[] }
-  | { readonly type: 'connection-opened'; readonly connection: ConnectionInfo }
-  | { readonly type: 'connection-closed'; readonly connection: ConnectionInfo; readonly reason: CloseInfo }
-  | { readonly type: 'channel-opened'; readonly channel: ChannelInfo }
-  | { readonly type: 'channel-closed'; readonly channel: ChannelInfo; readonly reason: CloseInfo }
+  | { readonly type: 'local-endpoints-updated'; readonly endpoints: readonly DNDeviceEndpoint[] }
+  | { readonly type: 'connection-opened'; readonly connection: DNConnectionInfo }
+  | { readonly type: 'connection-closed'; readonly connection: DNConnectionInfo; readonly reason: CloseInfo }
+  | { readonly type: 'channel-opened'; readonly channel: DNChannelInfo }
+  | { readonly type: 'channel-closed'; readonly channel: DNChannelInfo; readonly reason: CloseInfo }
   | { readonly type: 'trust-changed'; readonly deviceId: DeviceId }
-  | { readonly type: 'provider-error'; readonly provider: string; readonly error: NetworkFailure }
-  | { readonly type: 'connection-failed'; readonly deviceId: DeviceId; readonly endpoint?: DeviceEndpoint;
-      readonly error: NetworkFailure; readonly retryable: boolean }
-export interface DeviceNetwork {
+  | { readonly type: 'provider-error'; readonly provider: string; readonly error: DNNetworkFailure }
+  | { readonly type: 'connection-failed'; readonly deviceId: DeviceId; readonly endpoint?: DNDeviceEndpoint;
+      readonly error: DNNetworkFailure; readonly retryable: boolean }
+export interface DNDeviceNetwork {
   readonly ready: Promise<void>
-  readonly localIdentity: DeviceIdentity
-  listDevices(): readonly Device[]
-  getDevice(id: DeviceId): Device | undefined
-  getLocalEndpoints(): readonly DeviceEndpoint[]
-  getConnections(deviceId?: DeviceId): readonly ConnectionInfo[]
-  getChannels(deviceId?: DeviceId): readonly ChannelInfo[]
-  getDeviceState(deviceId: DeviceId): DeviceState
-  openChannel(deviceId: DeviceId, protocol: ProtocolId, options?: ChannelOptions): Promise<Channel>
-  handle(protocol: ProtocolId, handler: ChannelHandler): Dispose
-  registerDiscovery(provider: DiscoveryProvider): ProviderRegistration
-  registerTrust(provider: TrustProvider): ProviderRegistration
-  registerTransport(provider: TransportProvider): ProviderRegistration
-  subscribe(listener: (event: NetworkEvent) => void): Dispose
+  readonly localIdentity: DNDeviceIdentity
+  listDevices(): readonly DNDevice[]
+  getDevice(id: DeviceId): DNDevice | undefined
+  getLocalEndpoints(): readonly DNDeviceEndpoint[]
+  getConnections(deviceId?: DeviceId): readonly DNConnectionInfo[]
+  getChannels(deviceId?: DeviceId): readonly DNChannelInfo[]
+  getDeviceState(deviceId: DeviceId): DNDeviceState
+  openChannel(deviceId: DeviceId, protocol: ProtocolId, options?: DNChannelOptions): Promise<DNChannel>
+  handle(protocol: ProtocolId, handler: DNChannelHandler): Dispose
+  registerDiscovery(provider: DNDiscoveryProvider): DNProviderRegistration
+  registerTrust(provider: DNTrustProvider): DNProviderRegistration
+  registerTransport(provider: DNTransportProvider): DNProviderRegistration
+  subscribe(listener: (event: DNNetworkEvent) => void): Dispose
 }
-export interface ConnectOptions extends DialOptions {
+export interface DNConnectOptions extends DialOptions {
   readonly group?: string
   readonly transport?: string
 }
-export interface DeviceNetworkRuntime extends DeviceNetwork {
-  /** Real facade with only DeviceNetwork operations. Do not merely cast runtime as DeviceNetwork. */
-  readonly api: DeviceNetwork
+export interface DNRuntime extends DNDeviceNetwork {
+  /** Real facade with only DNDeviceNetwork operations. Do not merely cast runtime as DNDeviceNetwork. */
+  readonly api: DNDeviceNetwork
   start(): Promise<void>
   stop(): Promise<void>
-  connect(deviceId: DeviceId, options?: ConnectOptions): Promise<ConnectionInfo>
+  connect(deviceId: DeviceId, options?: DNConnectOptions): Promise<DNConnectionInfo>
   disconnect(deviceId: DeviceId): Promise<void>
   revalidateTrust(deviceId?: DeviceId): Promise<void>
-  addDevice(device: DeviceAdvertisement): void
+  addDevice(device: DNDeviceAdvertisement): void
   removeDevice(deviceId: DeviceId): void
   trust(deviceId: DeviceId, publicKey?: Uint8Array): Promise<void>
   revokeTrust(deviceId: DeviceId): Promise<void>
 }
-export interface GroupRoute {
+export interface DNGroupRoute {
   readonly transports?: readonly string[] // allowed local Provider names
   readonly transportOrder?: readonly string[] // preferred local Provider names
 }
-export interface NetworkLimits {
+export interface DNNetworkLimits {
   readonly maxConnections: number
   readonly maxConnectionsPerDevice: number
   readonly maxPendingAdmissions: number
@@ -88,15 +88,15 @@ export interface NetworkLimits {
   readonly maxGroupLength: number
   readonly dialTimeoutMs: number
   readonly admissionTimeoutMs: number
-  readonly openStreamTimeoutMs: number
+  readonly openChannelTimeoutMs: number
   readonly closeTimeoutMs: number
   readonly trustTimeoutMs: number
 }
-export interface CoreOptions {
-  readonly identityStore: IdentityStore
-  readonly groups?: Readonly<Record<string, GroupRoute>>
-  readonly limits?: Partial<NetworkLimits>
+export interface DNCoreOptions {
+  readonly identityStore: DNIdentityStore
+  readonly groups?: Readonly<Record<string, DNGroupRoute>>
+  readonly limits?: Partial<DNNetworkLimits>
   /** Optional same-instance management targets; must also be registered via the ordinary APIs. */
-  readonly manualDiscovery?: ManualDiscovery
-  readonly localTrust?: LocalTrust
+  readonly manualDiscovery?: DNManualDiscovery
+  readonly localTrust?: DNLocalTrust
 }
