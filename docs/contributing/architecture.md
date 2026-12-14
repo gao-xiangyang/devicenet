@@ -22,7 +22,7 @@ DeviceNet 自有的主要类（包括 Core 内部类、内置 Provider、存储�
 
 其他自有 Provider、Store、上下文、Options、Info、消息及信令契约也遵循相同前缀规则。所有底层原生类（Node.js Duplex、werift RTCPeerConnection / RTCDataChannel、libp2p Connection / Stream）保留原名。DeviceId、ProtocolId、Dispose、Direction、DialOptions、Codec 等通用基础类型及 createDeviceNetwork、createMessageChannel 等函数、业务方法、包入口不改名。既有协议版本、错误 code、字段及 wire format 不随本次命名变更而改变。
 
-DNChannelIO 仍是 Duplex 类型别名，不代表另一种业务 Channel，也不要求底层使用真实网络 Stream。DNManagedChannel 将 I/O 契约包装为业务 DNChannel。DNWebRTCTransportProvider 管理信令与建连；DNWebRTCConnection 持有 werift 的 RTCPeerConnection 并管理身份绑定；DNWebRTCChannelIO 适配 RTCDataChannel。当前 WebRTC 仍是单通道实现，原生多路复用改造另行完成。
+DNChannelIO 仍是 Duplex 类型别名，不代表另一种业务 Channel，也不要求底层使用真实网络 Stream。DNManagedChannel 将 I/O 契约包装为业务 DNChannel。DNWebRTCTransportProvider 管理信令与建连；DNWebRTCConnection 持有 werift 的 RTCPeerConnection，使用一个 Control DataChannel 完成连接级身份绑定，并管理多个独立 Business DataChannel；DNWebRTCChannelIO 逐条适配业务 RTCDataChannel。
 
 当前为未正式发布的 alpha，直接采用新命名，不保留旧导出别名。旧代码及本地尚未提交的改动需同步迁移；不应为了重命名而改变握手、加密或复用行为。
 

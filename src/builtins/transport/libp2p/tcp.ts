@@ -193,7 +193,9 @@ export class DNTcpTransportProvider implements C.DNTransportProvider {
       } catch (error) {
         const failure = error instanceof DNError ? error : new DNError('TRUST_DENIED', 'TCP connection rejected', { cause: error })
         await sendLine(stream, { type: 'rejected', code: failure.code, message: failure.message } satisfies Result)
-        wrapped.abort(failure)
+        await stream.close().catch(() => {})
+        setTimeout(() => wrapped.abort(failure), 100)
+        return
       }
       await stream.close().catch(() => {})
     } catch (error) {

@@ -22,7 +22,7 @@ DeviceNet 自有主要类与核心契约统一使用 `DN` 前缀，例如 `DNCha
 | --- | --- | --- |
 | Discovery | Manual、mDNS；QR 描述工具 | HTTP 目录、MQTT、企业设备系统 |
 | Trust | DNLocalTrust | 平台授权、企业安全策略 |
-| Transport | TCP、WebRTC、Circuit Relay v2 | 已有安全隧道、第三方网络实现 |
+| Transport | TCP、WebRTC（共享或独占）、Circuit Relay v2 | 已有安全隧道、第三方网络实现 |
 
 自定义接入方向不是内置功能清单。需要的中继及 STUN/TURN 服务由部署者提供。
 

@@ -42,6 +42,6 @@ Channel 不等同于底层 Stream。Transport 可以通过独占承载、Stream/
 
 `getConnections(peerId)` 与 `getChannels(peerId)` 返回本地诊断快照。通过 Channel 的 connectionId 验证共享。实际 path 只能来自 Provider；unknown 表示没有足够信息，不要推测。
 
-`connect(id)` 用于主动获取共享连接；当前 WebRTC Provider 声明不支持 multiplex，因此不能通过它预建立可共享的 WebRTC 连接，业务应使用 openChannel 按需建立独占通道。未来 WebRTC 多 DataChannel 实现完成后，再开放共享预连接。`disconnect(id)` 断开相关连接，不会删除设备目录或本地授权。
+`connect(id)` 用于主动获取共享连接。当前 WebRTC Provider 支持 multiplex，因此可以先建立共享 PeerConnection，再由后续 `openChannel()` 复用它。选择 `dedicated` 时仍会为当前业务 Channel 建立独占连接。`disconnect(id)` 断开相关连接，不会删除设备目录或本地授权。
 
 当前并发槽位与短期授权边界仍需回归，不应把连接池表现当成实时最优路径或生产 SLA。

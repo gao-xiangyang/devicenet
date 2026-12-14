@@ -26,9 +26,9 @@ DNLocalTrustProvider 保存明确授权的设备身份和公钥。宿主通过�
 | --- | --- | --- | --- |
 | TCP | 同机、局域网或有可达公网地址 | 支持 | 可达地址；多机与安全回归 |
 | Circuit Relay v2 | 经指定中继连通设备 | 支持 | 外部 Relay、有效预约；续期与恢复 |
-| WebRTC | 协商跨网络数据路径 | 当前不支持 | 当前一个 PeerConnection 仅承载一条业务通道；目标为同一 PeerConnection 上建立多个 DataChannel。手工或自定义信令、按需 STUN/TURN；真实 NAT 与多通道验证仍待完成 |
+| WebRTC | 协商跨网络数据路径 | 已实现共享与独占 | 一个 PeerConnection 使用独立 Control DataChannel 和多个业务 DataChannel；手工或自定义信令、按需 STUN/TURN；真实 NAT 与公网路径仍需环境验收 |
 
-WebRTC 可配置 ICE 服务，并可能通过直接或 TURN 路径连接；不能以网络技术名称替代实际路径观测。当前实现的 `multiplex:false, dedicated:true` 是 Provider 能力现状，不是 WebRTC 协议限制。后续应复用一个 PeerConnection 的 SCTP 关联，为多个业务 Channel 分别创建 DataChannel；该改造尚未实现和验收。Relay 服务端不由 SDK 提供。
+WebRTC 可配置 ICE 服务，并可能通过直接或 TURN 路径连接，不能以网络技术名称替代实际路径观测。当前实现的 `multiplex:true, dedicated:true` 表示一个 PeerConnection 可承载多个业务 Channel，也可为单个 Channel 建立独占连接。Relay 服务端不由 SDK 提供。
 
 ### Core：共性的通信资源管理
 

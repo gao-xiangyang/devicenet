@@ -6,7 +6,7 @@ import type { DNManagedChannel } from './channel.js'
 export class DNManagedConnection {
   readonly admission: Promise<void>
   private resolveAdmission!: () => void
-  private rejectAdmission!: (error: Error) => void
+  private rejectAdmissionPromise!: (error: Error) => void
   private resolveClosed!: (reason: C.CloseInfo) => void
   private readonly limits: C.DNNetworkLimits
   private readonly controller = new AbortController()
@@ -39,7 +39,7 @@ export class DNManagedConnection {
     this.signal = this.controller.signal
     this.admission = new Promise<void>((resolve, reject) => {
       this.resolveAdmission = resolve
-      this.rejectAdmission = reject
+      this.rejectAdmissionPromise = reject
     })
     this.admission.catch(() => {})
     this.closed = new Promise<C.CloseInfo>((resolve) => { this.resolveClosed = resolve })
@@ -59,6 +59,11 @@ export class DNManagedConnection {
       this.admissionSettled = true
       this.resolveAdmission()
     }
+  }
+  rejectAdmission(error: Error): void {
+    if (this.admissionSettled) return
+    this.admissionSettled = true
+    this.rejectAdmissionPromise(error)
   }
   async waitForAdmission(options: C.DialOptions = {}): Promise<void> {
     if (this._state === 'connected') return
@@ -156,7 +161,7 @@ export class DNManagedConnection {
     this._state = 'closed'
     if (!this.admissionSettled) {
       this.admissionSettled = true
-      this.rejectAdmission(new DNError(reason.kind === 'aborted' ? reason.error.code : 'CONNECTION_LOST', reason.kind === 'aborted' ? reason.error.message : 'Connection closed before admission'))
+      this.rejectAdmissionPromise(new DNError(reason.kind === 'aborted' ? reason.error.code : 'CONNECTION_LOST', reason.kind === 'aborted' ? reason.error.message : 'Connection closed before admission'))
     }
     for (const channel of [...this.channels.values()]) {
       channel.abort(new DNError(reason.kind === 'aborted' ? reason.error.code : 'CONNECTION_LOST', reason.kind === 'aborted' ? reason.error.message : 'Connection closed'))

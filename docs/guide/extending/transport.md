@@ -75,7 +75,7 @@ DNChannelIO 是 Node.js Duplex：可靠、有序、双向、字节模式、有�
 
 `multiplex:true` 表示同一 Connection 能提供多个彼此独立的业务 Channel；它不要求 Provider 必须使用 Stream。若底层是 UDP 等不保证可靠有序的协议，必须在适配层补齐当前 DNChannelIO 契约要求的可靠性、有序性、分片重组和流量控制，否则不能声明符合该契约。
 
-当前 SPI 对 dedicated 的限制仍是由连接拨号方打开唯一业务流；这是当前实现契约的约束，不是 Channel 概念本身的要求。未来若允许任一端在同一共享连接上主动创建 Channel，必须同步调整 DNTransportConnection 的入站/出站契约和测试。
+Transport SPI 同时支持 shared 和 dedicated。shared 连接允许连接双方在同一认证上下文中独立创建多个业务 Channel，每条 Channel 通过独立的 `openChannel` / `onChannel` 请求完成协议准入。dedicated 连接仍限制为一个业务 Channel。连接协商角色不决定共享连接上的业务 Channel 创建方向。
 
 ## 如何写自己的适配器
 

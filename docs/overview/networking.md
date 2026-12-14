@@ -49,7 +49,7 @@ mDNS 依赖组播和局域网可达性；发现的设备仍需授权。它不能
 
 利用 werift 自己的 ICE、DTLS 与 DataChannel。双方需要交换一次协商产生的 Offer/Answer 等信息；内置 DNManualSignalingExchange 可以帮助人工交换已签名信令。自动化平台可以提供自己的信令交换适配器。
 
-WebRTC 不等于一定直连。可能需要 STUN 或 TURN，并受 NAT、防火墙、候选可达性与部署策略影响。当前 WebRTC Provider 仅支持单通道独占连接（`multiplex:false, dedicated:true`）；这是当前实现限制，不是 WebRTC 协议限制。目标架构是在同一个 PeerConnection/SCTP 关联上为不同业务 Channel 创建独立 DataChannel，避免每条业务通道重新执行 Offer/Answer、ICE 和 DTLS。该能力尚未实现和验收，当前使用仍应按独占单通道能力规划。参见[Channel 模型](channel-model.md)。
+WebRTC 不等于一定直连。可能需要 STUN 或 TURN，并受 NAT、防火墙、候选可达性与部署策略影响。当前 Provider 支持 `multiplex:true, dedicated:true`。一个 PeerConnection 的 Control DataChannel 只承载连接级身份认证，每个业务 Channel 使用独立 DataChannel。共享连接上的后续业务 Channel 不重新执行 Offer/Answer、ICE 和 DTLS，业务通道关闭也不会关闭其他通道。真实跨 NAT、STUN/TURN 与选中路径仍需独立网络环境验收。参见[Channel 模型](channel-model.md)。
 
 ### Circuit Relay v2
 

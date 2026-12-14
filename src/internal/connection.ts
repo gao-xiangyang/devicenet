@@ -417,7 +417,11 @@ export class DNConnectionManager {
 
   private finishAdmission(connection: DNManagedConnection, error: Error, direction: C.Direction): void {
     if (direction === 'inbound') {
-      connection.finish({ kind: 'aborted', error: { code: 'CONNECTION_LOST', message: error.message } })
+      // The transport owns the inbound handshake response. It must be able to
+      // send the sanitized rejection before it closes the carrier. Calling
+      // finish here removes the transport's stream handler too early and the
+      // remote peer observes EOF instead of the actual DNError code.
+      connection.rejectAdmission(error)
       return
     }
     connection.abort(error)

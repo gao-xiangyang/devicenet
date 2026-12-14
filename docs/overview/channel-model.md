@@ -147,8 +147,8 @@ Channel 未来能否在 Connection 之间迁移，是独立的恢复/迁移能�
 | 公共 Channel | 已提供统一的双向字节流接口 |
 | TCP | libp2p TCP + Noise + Yamux；通过 Stream 提供共享 Channel |
 | Circuit Relay v2 | 复用 libp2p 安全连接与多路复用承载 |
-| WebRTC | 当前一个 PeerConnection 仅创建一个 DataChannel，并以内部控制/数据帧承载一条业务 Channel；能力声明为 `multiplex: false, dedicated: true` |
-| WebRTC 多 DataChannel | 目标是在同一 PeerConnection/SCTP 关联上为多个业务 Channel 分别创建 DataChannel；尚未实现和 PoC 验证 |
+| WebRTC | 一个 PeerConnection 使用连接级 Control DataChannel 完成身份认证，每个业务 Channel 绑定独立 DataChannel；能力声明为 `multiplex: true, dedicated: true` |
+| WebRTC 多 DataChannel | 已实现并通过同机多通道集成测试。后续业务 Channel 不重新执行初始 SDP/ICE/DTLS，双方均可在共享连接上主动创建业务 Channel |
 | Packet Mux | 统一 Channel 抽象允许此实现方式，但当前没有独立通用 Packet Mux Provider |
 | Channel 优先级调度 | 当前公共 API 未提供 QoS/priority 保证 |
 

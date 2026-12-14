@@ -30,6 +30,8 @@ export interface DNTransportContext {
    * check local Trust and binding. Resolve on local acceptance only. Never wait
    * for the dialing Core to finish its own authorization. Provider returns acceptance
    * to the remote dialer only after this resolves; rejection closes the carrier. */
+  /** Rejecting this Promise leaves the carrier available for the Provider to
+   * send its transport-level rejection before it closes the carrier. */
   accept(connection: DNTransportConnection): Promise<void>
   /** Atomically replace this Provider's endpoint snapshot. Returned disposer is revision-scoped. */
   publishEndpoints(endpoints: readonly DNDeviceEndpoint[]): Dispose

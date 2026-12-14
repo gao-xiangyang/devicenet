@@ -41,7 +41,7 @@ These requirements should not force you to rewrite every application protocol.
 | :--- | :--- | :--- |
 | Discovery | Manual, mDNS; QR description utility | HTTP device directory, MQTT, enterprise registry |
 | Trust | Local public-key-bound trust | Account authorization, organization policy |
-| Transport | libp2p TCP / Circuit Relay v2, werift WebRTC | Compatible secure tunnel or third-party transport |
+| Transport | libp2p TCP / Circuit Relay v2, werift WebRTC with shared or dedicated channels | Compatible secure tunnel or third-party transport |
 | Application data | Raw byte channels; optional text/JSON framing | Your own protocol, codec or RPC adaptation |
 
 The right-hand column describes extension possibilities, not additional built-in implementations. External relays, STUN/TURN and platform services are supplied by the deployment.

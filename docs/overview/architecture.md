@@ -95,7 +95,7 @@ DeviceNet 的关键取舍是把具体网络技术放在 Transport 内，而不�
 | --- | --- | --- |
 | TCP | libp2p TCP、Noise、Yamux | 共享多通道、独占 |
 | Circuit Relay v2 | libp2p 中继客户端与安全连接适配 | 共享多通道、独占 |
-| WebRTC | werift、ICE、DTLS、DataChannel | 当前单通道独占；目标为一个 PeerConnection 承载多个独立 DataChannel |
+| WebRTC | werift、ICE、DTLS、DataChannel | 一个 PeerConnection 承载连接级 Control DataChannel 和多个独立业务 DataChannel，也支持 dedicated |
 | 外部实现 | 接入方选择兼容的成熟网络组件 | 按实际能力声明 |
 
 每个 DNTransportProvider 通过同一契约返回 DNTransportConnection。当前 SPI 使用 openChannel/onChannel 与 DNChannelIO 交换底层双向字节承载，但这不意味着业务 Channel 必须等同于 Stream：Provider 可以直接适配独占连接、适配底层原生 Stream/DataChannel，也可以在连接上实现带 Channel ID 的帧复用。Core 不要求第三方连接先转换成 libp2p Stream，也不为了形式统一额外建设 NAT 引擎。详见[统一 Channel 模型](channel-model.md)。

@@ -34,7 +34,7 @@
 ## 当前已知重点
 
 - 并发竞争最后一个 Channel 槽位及短期授权到期行为仍应纳入正式回归。
-- WebRTC 真实 selected ICE pair、同一 PeerConnection 多 DataChannel、以及 Relay 公网预约生命周期需完整验证。当前 WebRTC Provider 仍是单通道独占实现，不能把目标能力写成已通过。
+- WebRTC 真实 selected ICE pair 与 Relay 公网预约生命周期需完整验证。当前仓库已提供同一 PeerConnection 多 DataChannel 的同机集成回归，不能把同机结果写成跨 NAT 或公网验收。
 - upgradeDuplex 的前置安全条件及实际会话绑定仍有安全边界；不要把调用测试等同于独立安全实现。
 - Explorer 在当前公开源码缺失，旧页面的交互和远端文件确认问题需要在移入时修复。
 - 当前 0.x 仅开发预览；以上未验证事项不得改写为已通过。

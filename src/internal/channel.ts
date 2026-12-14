@@ -196,8 +196,11 @@ export class DNManagedChannel implements C.DNChannel {
     })
     this.carrier.on('close', () => {
       if (this.terminal) return
-      if (this.closeRequested || this.readEnded || this.writeEnded) this.finish({ kind: 'normal' })
-      else this.finish({ kind: 'aborted', error: { code: 'CONNECTION_LOST', message: 'Underlying channel closed unexpectedly' } })
+      if (this.closeRequested || (this.readEnded && this.writeEnded)) {
+        this.finish({ kind: 'normal' })
+        return
+      }
+      this.finish({ kind: 'aborted', error: { code: 'CONNECTION_LOST', message: 'Underlying channel closed unexpectedly' } })
     })
   }
   private onData(chunk: Uint8Array): void {
