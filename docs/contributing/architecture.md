@@ -81,3 +81,7 @@ Runtime 初始化身份，然后 Registry 并发启动已注册 Provider。Trans
 15. **方向与生命周期分离。** Connection 的建立方向不决定 Channel 的创建方向。目标架构允许双方在共享连接上创建 Channel；关闭单条 Channel 不得误关共享 Connection，Connection 失效则必须终止其所有 Channel。
 
 正常授权续期与失效/撤销不能混成一种操作；待拨号、待准入和业务通道都应参与安全清理。当前剩余边界及验收见 [测试规范](testing.md)。
+
+## 远期架构研究（暂缓）
+
+[Connection、Channel 与通信协议演进研究](future/protocol-evolution.md)记录了对 Guacamole 和 RDP 的借鉴、候选协议设计及重新评估条件。该文档仅作远期技术储备，不是当前规范、开发任务或发布阻塞项。近期以真实业务接入及已出现的问题修复为主，保持现有公共契约与 Transport 架构，不依据研究稿自动启动重构。
