@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from './logger.js'
+const log = createLogger('core:identity')
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, timingSafeEqual, type KeyObject } from 'node:crypto'
 import type * as C from '../contracts/index.js'
 import { DNError } from '../errors.js'
@@ -59,6 +61,7 @@ export class DNIdentityService {
     return this.initializing
   }
   private async initialize(): Promise<void> {
+    log.debug('identity.initialize')
     const stored = await this.store.load()
     if (stored) return this.adopt(parseStored(stored))
     const created = generateKeyPairSync('ed25519').privateKey
@@ -77,6 +80,7 @@ export class DNIdentityService {
     this.adopt(bytesEqual(persisted, serialized) ? created : parseStored(persisted))
   }
   private adopt(privateKey: KeyObject): void {
+    log.debug('identity.adopt')
     // dispose() may have run while the key was being generated or persisted.
     if (this.disposed) return
     const publicKey = createPublicKey(privateKey)

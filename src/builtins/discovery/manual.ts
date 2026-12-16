@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../../internal/logger.js'
+const log = createLogger('discovery:manual')
 /** Persist only manual entries, announce each on startup, withdraw exact source on stop. Never grant trust. */
 import type * as C from '../../contracts/index.js'
 import { DNError } from '../../errors.js'
@@ -14,6 +16,7 @@ export class DNManualDiscoveryProvider implements C.DNManualDiscovery {
     this.name = name
   }
   start(context: C.DNDiscoveryContext): void {
+    log.info('discovery.start')
     if (this.context) return
     this.stopped = false
     const loaded = this.store.load().map((device) => validateDeviceAdvertisement(device))
@@ -25,12 +28,14 @@ export class DNManualDiscoveryProvider implements C.DNManualDiscovery {
     for (const device of loaded) context.announce(cloneAdvertisement(device))
   }
   stop(): void {
+    log.info('discovery.stop')
     if (!this.context || this.stopped) return
     this.stopped = true
     for (const id of this.records.keys()) this.context.remove(id)
     this.context = undefined
   }
   add(device: C.DNDeviceAdvertisement): void {
+    log.debug('device.add.request')
     if (this.stopped) throw new DNError('PROVIDER_UNAVAILABLE', 'Manual discovery provider is stopped')
     const validated = validateDeviceAdvertisement(device)
     const previous = this.records.get(validated.id)
@@ -48,6 +53,7 @@ export class DNManualDiscoveryProvider implements C.DNManualDiscovery {
     }
   }
   remove(id: C.DeviceId): void {
+    log.debug('device.remove.request')
     if (!this.records.has(id)) return
     const next = new Map(this.records)
     next.delete(id)

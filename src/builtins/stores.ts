@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../internal/logger.js'
+const log = createLogger('storage')
 /** File-backed stores. The private key is written atomically with owner-only mode; no secret in public diagnostics. */
 import * as fs from 'node:fs/promises'
 import * as fsSync from 'node:fs'
@@ -18,6 +20,7 @@ export class DNFileIdentityStore implements C.DNIdentityStore {
   private readonly path: string
   constructor(path: string) { this.path = path }
   async load(): Promise<Uint8Array | undefined> {
+    log.debug('identity.load')
     try {
       return new Uint8Array(await fs.readFile(this.path))
     } catch (error) {
@@ -33,6 +36,7 @@ export class DNFileIdentityStore implements C.DNIdentityStore {
    * it silently overwrites a key that another process has already started using.
    */
   async save(serializedPrivateKey: Uint8Array): Promise<void> {
+    log.debug('identity.save')
     const temporary = `${this.path}.${randomUUID()}.tmp`
     try {
       await fs.writeFile(temporary, serializedPrivateKey, { mode: 0o600 })
@@ -67,6 +71,7 @@ export class DNFileManualDeviceStore implements C.DNManualDeviceStore {
   private readonly path: string
   constructor(path: string) { this.path = path }
   load(): readonly C.DNDeviceAdvertisement[] {
+    log.debug('devices.load')
     try {
       const text = fsSync.readFileSync(this.path, 'utf8') as string
       const value = JSON.parse(text) as unknown
@@ -78,6 +83,7 @@ export class DNFileManualDeviceStore implements C.DNManualDeviceStore {
     }
   }
   save(records: readonly C.DNDeviceAdvertisement[]): void {
+    log.debug('devices.save count=%d', records.length)
     const serialized = records.map((record) => serializeAdvertisement(record))
     const directory = path.dirname(this.path)
     fsSync.mkdirSync(directory, { recursive: true })
@@ -96,6 +102,7 @@ export class DNFileTrustStore implements C.DNTrustStore {
   private readonly path: string
   constructor(path: string) { this.path = path }
   async loadLocal(): Promise<readonly C.DNLocalTrustRecord[]> {
+    log.debug('trust.load')
     try {
       const text = await fs.readFile(this.path, 'utf8')
       const value = JSON.parse(text) as unknown
@@ -107,6 +114,7 @@ export class DNFileTrustStore implements C.DNTrustStore {
     }
   }
   async saveLocal(records: readonly C.DNLocalTrustRecord[]): Promise<void> {
+    log.debug('trust.save count=%d', records.length)
     const serialized = records.map((record) => serializeTrustRecord(record))
     await fs.mkdir(path.dirname(this.path), { recursive: true })
     const temporary = `${this.path}.${randomUUID()}.tmp`
@@ -167,6 +175,7 @@ function decodeBytes(value: unknown, label: string): Uint8Array {
 }
 
 function corruptStore(file: string, error: unknown): DNError {
+  log.error('store.corrupt code=%s', errorCode(error))
   const reason = error instanceof Error ? error.message : String(error)
   return new DNError('ENDPOINT_INVALID', `${path.resolve(file)}: ${reason}`, { cause: error })
 }

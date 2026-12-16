@@ -12,7 +12,7 @@ module.exports = {
       'guide/basics/devices', 'guide/basics/communication', 'guide/basics/file-transfer',
     ] },
     { type: 'category', label: '高级使用', collapsed: true, items: [
-      'guide/advanced/transports', 'guide/advanced/routing', 'guide/advanced/lifecycle',
+      'guide/advanced/transports', 'guide/advanced/routing', 'guide/advanced/lifecycle', 'guide/advanced/logging',
     ] },
     { type: 'category', label: '扩展开发', collapsed: true, items: [
       'guide/extending/index', 'guide/extending/discovery', 'guide/extending/trust',

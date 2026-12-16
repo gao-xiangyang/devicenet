@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../../internal/logger.js'
+const log = createLogger('trust:local')
 /** Local explicit trust backed by a public-key-bound store. */
 import type * as C from '../../contracts/index.js'
 import { DNError } from '../../errors.js'
@@ -16,6 +18,7 @@ export class DNLocalTrustProvider implements C.DNLocalTrust {
   }
   /** Called by composition root before registration. */
   async init(): Promise<void> {
+    log.info('trust.init')
     if (this.initialized) return
     this.records.clear()
     for (const record of await this.store.loadLocal()) {
@@ -30,6 +33,7 @@ export class DNLocalTrustProvider implements C.DNLocalTrust {
     this.initialized = true
   }
   async trust(id: C.DeviceId, publicKey?: Uint8Array): Promise<void> {
+    log.debug('trust.request')
     this.assertInitialized()
     validateDeviceId(id)
     if (publicKey === undefined) throw new TypeError('Local trust requires a public key')
@@ -45,6 +49,7 @@ export class DNLocalTrustProvider implements C.DNLocalTrust {
     })
   }
   async revoke(id: C.DeviceId): Promise<void> {
+    log.debug('trust.revoke.request')
     this.assertInitialized()
     validateDeviceId(id)
     await this.enqueue(async () => {
@@ -83,8 +88,9 @@ export class DNLocalTrustProvider implements C.DNLocalTrust {
     return task
   }
   private notify(id: C.DeviceId): void {
+    log.info('trust.changed peer=%s', id)
     for (const listener of [...this.listeners]) {
-      try { listener(id) } catch { /* policy notifications cannot break mutation */ }
+      try { listener(id) } catch { log.error('trust.listener.failed') }
     }
   }
   private assertInitialized(): void {

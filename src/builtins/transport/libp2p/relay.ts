@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../../../internal/logger.js'
+const log = createLogger('transport:relay')
 import type * as C from '../../../contracts/index.js'
 import { DNError } from '../../../errors.js'
 import type { Multiaddr } from '@multiformats/multiaddr'
@@ -57,7 +59,7 @@ export class DNRelayTransportProvider<T = unknown> implements C.DNTransportProvi
   }
 
   canDial(endpoint: C.DNDeviceEndpoint): boolean { return endpoint.transport === this.type && this.delegate.canDial(endpoint) }
-  start(context: C.DNTransportContext): Promise<void> { return this.delegate.start(context) }
-  dial(endpoint: C.DNDeviceEndpoint, context: C.DNTransportDialContext): Promise<C.DNTransportConnection> { return this.delegate.dial(endpoint, context) }
-  stop(): Promise<void> { return this.delegate.stop() }
+  start(context: C.DNTransportContext): Promise<void> { log.info('provider.start'); return this.delegate.start(context) }
+  dial(endpoint: C.DNDeviceEndpoint, context: C.DNTransportDialContext): Promise<C.DNTransportConnection> { log.info('dial.start peer=%s', context.expectedPeer); return this.delegate.dial(endpoint, context) }
+  stop(): Promise<void> { log.info('provider.stop'); return this.delegate.stop() }
 }

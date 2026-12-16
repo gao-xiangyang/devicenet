@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from './logger.js'
+const log = createLogger('core:provider')
 import type * as C from '../contracts/index.js'
 import { DNError } from '../errors.js'
 import type { ProviderRef, ProviderEntry, TransportEntry, TrustEntry, DiscoveryEntry, RegistryHooks } from './types.js'
@@ -59,7 +61,7 @@ export class DNProviderRegistry {
   matchTransports(endpoint: C.DNDeviceEndpoint): readonly TransportEntry[] {
     return this.getTransports().filter((entry) => {
       if (entry.provider.type !== endpoint.transport) return false
-      try { return entry.provider.canDial(endpoint) } catch { return false }
+      try { return entry.provider.canDial(endpoint) } catch { log.error('provider.canDial.failed name=%j', entry.ref.name); return false }
     })
   }
   isCurrent(ref: ProviderRef): boolean {
@@ -105,6 +107,7 @@ export class DNProviderRegistry {
       rejectReady,
     } as ProviderEntry<P>
     map.set(name, entry)
+    log.info('provider.register kind=%s name=%j generation=%d', kind, name, generation)
     let disposePromise: Promise<void> | undefined
     const dispose = () => {
       disposePromise ??= this.stopEntry(ref)
@@ -129,6 +132,7 @@ export class DNProviderRegistry {
     if (entry.state === 'ready') return entry.ready
     if (entry.state !== 'registered') return entry.ready
     entry.state = 'starting'
+    log.info('provider.start kind=%s name=%j', ref.kind, ref.name)
     try {
       if (ref.kind === 'trust') {
         const trust = entry as TrustEntry
@@ -142,11 +146,13 @@ export class DNProviderRegistry {
       }
       if (!this.isCurrent(ref)) throw new DNError('PROVIDER_FAILED', 'Provider was stopped during startup')
       entry.state = 'ready'
+      log.info('provider.ready kind=%s name=%j', ref.kind, ref.name)
       if (ref.kind === 'trust' && this.hooks) await this.hooks.trustChanged().catch(() => {})
       entry.resolveReady()
       return entry.ready
     } catch (error) {
       entry.state = 'failed'
+      log.error('provider.start.failed kind=%s name=%j code=%s', ref.kind, ref.name, errorCode(error))
       entry.controller.abort()
       const failure = error instanceof Error ? error : new Error(String(error))
       this.hooks?.emit({ type: 'provider-error', provider: ref.name, error: { code: 'PROVIDER_FAILED', message: failure.message } })
@@ -177,10 +183,11 @@ export class DNProviderRegistry {
       else if (ref.kind === 'transport') await (entry as TransportEntry).provider.stop()
     } catch (error) { recordFailure(error) }
     entry.state = 'stopped'
+    log.info('provider.stopped kind=%s name=%j', ref.kind, ref.name)
     entry.rejectReady(new DNError('PROVIDER_UNAVAILABLE', `Provider stopped: ${ref.name}`))
     const map = this.mapFor(ref.kind)
     if (map.get(ref.name) === entry) map.delete(ref.name)
-    if (failure) throw failure
+    if (failure) { log.error('provider.stop.failed code=%s', errorCode(failure)); throw failure }
   }
   private publishEndpoints(ref: ProviderRef, values: readonly C.DNDeviceEndpoint[]): C.Dispose {
     const entry = this.getEntry(ref)
@@ -194,6 +201,7 @@ export class DNProviderRegistry {
     const previous = this.endpoints.get(ref.name)
     const revision = (previous?.revision ?? 0) + 1
     this.endpoints.set(ref.name, { generation: ref.generation, revision, values: checked })
+    log.debug('endpoints.publish provider=%j count=%d', ref.name, checked.length)
     this.notifyLocalEndpoints()
     let active = true
     return () => {

@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from './logger.js'
+const log = createLogger('core:protocol')
 import type * as C from '../contracts/index.js'
 import { DNError } from '../errors.js'
 import type { ProtocolEntry } from './types.js'
@@ -13,6 +15,7 @@ export class DNProtocolRegistry {
   constructor(limits: C.DNNetworkLimits) { this.limits = limits }
 
   register(protocol: C.ProtocolId, handler: C.DNChannelHandler): C.Dispose {
+    log.debug('protocol.register.request protocol=%j', protocol)
     this.assertProtocol(protocol)
     if (typeof handler !== 'function') throw new TypeError('Protocol handler must be a function')
     if (this.stopped) throw new DNError('NETWORK_STOPPED', 'Protocol registry is stopped')
@@ -56,6 +59,7 @@ export class DNProtocolRegistry {
       try {
         await entry.handler(channel, context)
       } catch (error) {
+        log.error('protocol.handler.failed code=%s', errorCode(error))
         channel.abort(error instanceof Error ? error : new Error(String(error)))
       } finally {
         await channel.close().catch(() => {})
@@ -71,6 +75,7 @@ export class DNProtocolRegistry {
   }
 
   private async unregister(entry: ProtocolEntry): Promise<void> {
+    log.debug('protocol.unregister')
     if (!this.isCurrent(entry)) return
     this.entries.delete(entry.protocol)
     entry.controller.abort()

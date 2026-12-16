@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../../internal/logger.js'
+const log = createLogger('signaling:manual')
 import { createPublicKey, verify } from 'node:crypto'
 import type { DeviceId, DNDeviceIdentity, Dispose, DNIdentityKeyHolder } from '../../contracts/index.js'
 import { DNError } from '../../errors.js'
@@ -71,6 +73,7 @@ export class DNManualSignalingExchange implements DNSignalingExchange {
   }
 
   async send(input: DNSignalingMessageInput, signal?: AbortSignal): Promise<void> {
+    log.debug('signal.send type=%s negotiation=%j', input.type, input.negotiationId)
     if (signal?.aborted) throw new DNError('CANCELLED', 'Signaling send was cancelled')
     if (this.outgoing.size === 0) throw new DNError('PROVIDER_UNAVAILABLE', 'Manual signaling has no outgoing receiver')
     if (input.expiresAt > this.now() + MAX_SIGNALING_LIFETIME_MS) throw new DNError('FRAME_INVALID', 'Signaling message expiry is too far in the future')
@@ -79,7 +82,7 @@ export class DNManualSignalingExchange implements DNSignalingExchange {
     this.assertSize(text)
     for (const listener of [...this.outgoing]) {
       if (signal?.aborted) throw new DNError('CANCELLED', 'Signaling send was cancelled')
-      try { listener(text) } catch { /* transport adapters are isolated */ }
+      try { listener(text) } catch { log.error('signal.listener.failed') }
     }
   }
 
@@ -94,6 +97,7 @@ export class DNManualSignalingExchange implements DNSignalingExchange {
   }
 
   async importMessage(text: string, signal?: AbortSignal): Promise<void> {
+    log.debug('signal.import bytes=%d', Buffer.byteLength(text))
     if (signal?.aborted) throw new DNError('CANCELLED', 'Signaling import was cancelled')
     this.assertSize(text)
     let value: unknown

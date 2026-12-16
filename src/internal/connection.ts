@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from './logger.js'
+const log = createLogger('core:connection')
 import type * as C from '../contracts/index.js'
 import { DNError } from '../errors.js'
 import type { ProviderRef, TransportEntry, NormalizedChannelOptions, ConnectionCandidate, ConnectionExpectation, ChannelLease, ConnectionManagerOptions, PendingDial } from './types.js'
@@ -26,6 +28,7 @@ export class DNConnectionManager {
   async openChannel(id: C.DeviceId, protocol: C.ProtocolId, options?: C.DNChannelOptions): Promise<C.DNChannel> {
     this.assertRunning()
     const normalized = this.normalize(options)
+    log.debug('channel.request peer=%s protocol=%j group=%j policy=%s', id, protocol, normalized.group, normalized.policy)
     const lease = await this.acquireForChannel(id, normalized)
     try {
       const byteChannel = await this.withTimeout(lease.connection.carrier.openChannel(protocol, { signal: normalized.signal, timeoutMs: this.options.limits.openChannelTimeoutMs }), normalized.deadline, normalized.signal, (late) => late.destroy())
@@ -35,9 +38,11 @@ export class DNConnectionManager {
       }
       const channel = this.wrapChannel(lease, byteChannel, protocol, normalized.signal)
       lease.connection.attach(lease.slot, channel)
+      log.info('channel.opened id=%s connection=%s protocol=%j', channel.id, channel.connectionId, channel.protocol)
       this.options.emit({ type: 'channel-opened', channel: channel.snapshot() })
       return channel
     } catch (error) {
+      log.error('channel.open.failed id=%s code=%s', lease.connection.id, errorCode(error))
       lease.slot.release()
       if (lease.connection.binding.usage === 'dedicated') await lease.connection.close()
       throw error
@@ -169,7 +174,7 @@ export class DNConnectionManager {
 
   private async acquireForChannel(id: C.DeviceId, options: NormalizedChannelOptions): Promise<ChannelLease> {
     const reusable = this.findReusable(id, options)
-    if (reusable) return { connection: reusable, slot: reusable.reserve('outbound') }
+    if (reusable) { log.debug('connection.reuse id=%s peer=%s', reusable.id, id); return { connection: reusable, slot: reusable.reserve('outbound') } }
     const candidates = this.selectCandidates(id, options)
     const hasMultiplex = candidates.some((candidate) => candidate.entry.provider.capabilities.multiplex)
     const hasDedicated = candidates.some((candidate) => candidate.entry.provider.capabilities.dedicated)
@@ -220,11 +225,12 @@ export class DNConnectionManager {
 
   private async acquireSharedConnection(id: C.DeviceId, options: NormalizedChannelOptions, requireChannel = false): Promise<DNManagedConnection> {
     const reusable = this.findReusableConnection(id, options, requireChannel)
-    if (reusable) return reusable
+    if (reusable) { log.debug('connection.reuse id=%s peer=%s', reusable.id, id); return reusable }
     const key = `${id}|${options.group}|${options.transport ?? ''}`
     const existing = this.pendingDials.get(key)
     if (existing) {
       existing.waiters += 1
+      log.debug('dial.join peer=%s waiters=%d', id, existing.waiters)
       return this.waitForCaller(existing.result, options.signal, options.deadline, () => this.releasePendingDial(key, existing))
     }
     const controller = new AbortController()
@@ -254,6 +260,7 @@ export class DNConnectionManager {
 
   private async dialCandidates(id: C.DeviceId, options: NormalizedChannelOptions, usage: C.ConnectionUsage, signal?: AbortSignal): Promise<DNManagedConnection> {
     const candidates = this.selectCandidates(id, { ...options, policy: usage === 'dedicated' ? 'dedicated' : 'shared' }).filter((candidate) => usage === 'dedicated' ? candidate.entry.provider.capabilities.dedicated : candidate.entry.provider.capabilities.multiplex)
+    log.debug('dial.candidates peer=%s group=%j usage=%s count=%d', id, options.group, usage, candidates.length)
     if (candidates.length === 0) throw new DNError('CONNECTION_POLICY_UNSUPPORTED', `No transport supports ${usage} connections`)
     let lastError: Error = new DNError('CONNECTION_FAILED', 'All connection candidates failed')
     for (const candidate of candidates) {
@@ -261,6 +268,7 @@ export class DNConnectionManager {
         return await this.dialCandidate({ ...candidate, binding: { ...candidate.binding, usage } }, id, signal ?? options.signal ?? this.options.signal, options.deadline)
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error))
+        log.error('dial.failed peer=%s provider=%j code=%s', id, candidate.entry.ref.name, errorCode(lastError))
         this.deviceFailures.set(id, lastError instanceof DNError ? lastError.code : 'CONNECTION_FAILED')
         this.options.emit({
           type: 'connection-failed',
@@ -284,6 +292,7 @@ export class DNConnectionManager {
   private async dialCandidate(candidate: ConnectionCandidate, id: C.DeviceId, signal: AbortSignal, deadline: number): Promise<DNManagedConnection> {
     if (this.activeDials >= this.options.limits.maxConcurrentDials) throw new DNError('RESOURCE_LIMIT', 'Concurrent dial limit exceeded')
     this.activeDials += 1
+    log.info('dial.start peer=%s provider=%j group=%j usage=%s', id, candidate.entry.ref.name, candidate.binding.group, candidate.binding.usage)
     const remaining = Math.min(this.options.limits.dialTimeoutMs, Math.max(1, deadline - Date.now()))
     try {
       const dialPromise = candidate.entry.provider.dial(candidate.endpoint, {
@@ -402,6 +411,7 @@ export class DNConnectionManager {
       connection.setAuthorization(grant)
       connection.markConnected()
       this.connections.set(connection.id, connection)
+      log.info('connection.opened id=%s peer=%s provider=%j direction=%s group=%j usage=%s', connection.id, connection.peer.id, entry.ref.name, direction, connection.binding.group, connection.binding.usage)
       this.options.emit({ type: 'connection-opened', connection: connection.snapshot() })
       this.scheduleTrustRefresh(connection)
       return connection
@@ -416,6 +426,7 @@ export class DNConnectionManager {
   }
 
   private finishAdmission(connection: DNManagedConnection, error: Error, direction: C.Direction): void {
+    log.error('admission.failed id=%s direction=%s code=%s', connection.id, direction, errorCode(error))
     if (direction === 'inbound') {
       // The transport owns the inbound handshake response. It must be able to
       // send the sanitized rejection before it closes the carrier. Calling
@@ -428,6 +439,7 @@ export class DNConnectionManager {
   }
 
   private async openInbound(connection: DNManagedConnection, request: C.DNInboundChannel): Promise<void> {
+    log.debug('channel.inbound id=%s protocol=%j', connection.id, request.protocol)
     try {
       await connection.waitForAdmission({ signal: request.signal, timeoutMs: this.options.limits.admissionTimeoutMs })
     } catch (error) {
@@ -437,7 +449,7 @@ export class DNConnectionManager {
       return request.reject({ code: 'TRUST_EXPIRED', message: 'Connection trust is no longer current' })
     }
     const entry = this.options.protocols.lookup(request.protocol)
-    if (!entry) return request.reject({ code: 'PROTOCOL_UNSUPPORTED', message: 'Protocol is not registered' })
+    if (!entry) { log.error('channel.reject id=%s code=PROTOCOL_UNSUPPORTED', connection.id); return request.reject({ code: 'PROTOCOL_UNSUPPORTED', message: 'Protocol is not registered' }) }
     if (!connection.canReserve('inbound')) return request.reject({ code: 'RESOURCE_LIMIT', message: 'DNChannel limit exceeded' })
     const slot = connection.reserve('inbound')
     let byteChannel: C.DNChannelIO
@@ -460,6 +472,7 @@ export class DNConnectionManager {
       connection.attach(slot, channel)
       this.options.protocols.attach(entry, channel)
       this.options.protocols.dispatch(entry, channel, { peer: connection.peer, signal: channelController.signal })
+      log.info('channel.opened id=%s connection=%s protocol=%j', channel.id, channel.connectionId, channel.protocol)
       this.options.emit({ type: 'channel-opened', channel: channel.snapshot() })
     } catch (error) {
       byteChannel.destroy()
@@ -535,6 +548,7 @@ export class DNConnectionManager {
     const timer = this.refreshTimers.get(connection.id)
     if (timer) clearTimeout(timer)
     this.refreshTimers.delete(connection.id)
+    log.info('connection.closed id=%s peer=%s kind=%s code=%s', connection.id, connection.peer.id, reason.kind, reason.kind === 'aborted' ? reason.error.code : '-')
     this.options.emit({ type: 'connection-closed', connection: connection.snapshot(), reason })
   }
   private assertRunning(): void { if (this.stopped || this.options.signal.aborted) throw new DNError('NETWORK_STOPPED', 'Connection manager is stopped') }

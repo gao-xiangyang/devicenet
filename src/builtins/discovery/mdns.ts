@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../../internal/logger.js'
+const log = createLogger('discovery:mdns')
 import type * as C from '../../contracts/index.js'
 import { Bonjour, type Browser, type Service } from 'bonjour-service'
 import { isIP } from 'node:net'
@@ -27,6 +29,7 @@ export class DNMdnsDiscoveryProvider implements C.DNDiscoveryProvider {
   }
 
   async start(context: C.DNDiscoveryContext): Promise<void> {
+    log.info('discovery.start')
     if (this.context) return
     this.context = context
     this.bonjour = new Bonjour()
@@ -39,6 +42,7 @@ export class DNMdnsDiscoveryProvider implements C.DNDiscoveryProvider {
   }
 
   async stop(): Promise<void> {
+    log.info('discovery.stop')
     for (const id of this.records.keys()) this.context?.remove(id)
     this.records.clear()
     this.endpointDispose?.()
@@ -83,7 +87,7 @@ export class DNMdnsDiscoveryProvider implements C.DNDiscoveryProvider {
       this.context?.remove(id)
       return
     }
-    try { this.context?.announce(mergeAdvertisements([...services.values()], this.options.ttlMs, this.options.transport ?? 'tcp')) } catch { /* a later announcement can recover */ }
+    try { this.context?.announce(mergeAdvertisements([...services.values()], this.options.ttlMs, this.options.transport ?? 'tcp')) } catch (error) { log.debug('announcement.failed code=%s', errorCode(error)) }
   }
 
   private expireRecords(): void {
@@ -103,12 +107,13 @@ export class DNMdnsDiscoveryProvider implements C.DNDiscoveryProvider {
         this.records.delete(id)
         context.remove(id)
       } else {
-        try { context.announce(mergeAdvertisements([...services.values()], this.options.ttlMs, this.options.transport ?? 'tcp')) } catch { /* a later announcement can recover */ }
+        try { context.announce(mergeAdvertisements([...services.values()], this.options.ttlMs, this.options.transport ?? 'tcp')) } catch (error) { log.debug('announcement.failed code=%s', errorCode(error)) }
       }
     }
   }
 
   private refreshPublication(): void {
+    log.debug('publication.refresh')
     const context = this.context
     const bonjour = this.bonjour
     if (!context || !bonjour) return

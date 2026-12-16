@@ -36,7 +36,7 @@
     "example:web": "npm run clean:examples && npm run build:examples && node .examples-dist/examples/device-network-explorer/index.js",
     "example:hub": "npm run clean:examples && npm run build:examples && node .examples-dist/examples/device-network-hub/index.js",
     "build": "npm run clean && tsc -p tsconfig.build.json",
-    "test": "npm run build && npm run clean:examples && npm run build:examples && node --check .examples-dist/examples/device-network-explorer/public/app.js && node --test tests/webrtc-multiplex.test.mjs tests/hub-integration.test.mjs",
+    "test": "npm run build && npm run clean:examples && npm run build:examples && node --check .examples-dist/examples/device-network-explorer/public/app.js && node --test tests/webrtc-multiplex.test.mjs tests/hub-integration.test.mjs tests/logging.test.mjs",
     "prepack": "npm run build",
     "pack": "node scripts/pack.mjs",
     "verify:package": "node scripts/verify-package.mjs",
@@ -56,10 +56,12 @@
     "bonjour-service": "^1.3.0",
     "libp2p": "^3.5.4",
     "uint8arraylist": "^3.0.2",
-    "werift": "0.29.3"
+    "werift": "0.29.3",
+    "debug": "4.4.3"
   },
   "devDependencies": {
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "@types/debug": "4.1.12"
   },
   "files": [
     "dist",

@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../internal/logger.js'
+const log = createLogger('utility:upgrade')
 import { createPublicKey, randomBytes, verify } from 'node:crypto'
 import { Duplex } from 'node:stream'
 import type { DNChannelIO, DialOptions, DeviceId, DNDeviceIdentity, DNIdentityKeyHolder, DNConnectionBinding, DNTransportConnection, CloseInfo, DNInboundChannelHandler, Dispose, DNErrorCode } from '../contracts/index.js'
@@ -32,6 +34,7 @@ type Control =
   | { readonly kind: 'open-reject'; readonly code: DNErrorCode; readonly message: string }
 
 export async function upgradeDuplex(raw: DNChannelIO, options: UpgradeOptions): Promise<DNTransportConnection> {
+  log.info('upgrade.start direction=%s', options.direction)
   const socket = await options.secure(raw, options.direction, options.signal)
   const reader = new DNFrameReader(socket)
   try {
@@ -105,6 +108,7 @@ class DNUpgradedConnection implements DNTransportConnection {
   }
 
   async openChannel(protocol: C.ProtocolId): Promise<DNChannelIO> {
+    log.debug('channel.open protocol=%j', protocol)
     if (this.direction !== 'outbound' || this.used) throw new DNError('CHANNEL_BUSY', 'Secure duplex dedicated stream is unavailable')
     this.used = true
     await writeControl(this.socket, { kind: 'open', protocol })

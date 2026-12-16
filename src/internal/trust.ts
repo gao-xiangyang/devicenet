@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from './logger.js'
+const log = createLogger('core:trust')
 import type * as C from '../contracts/index.js'
 import { DNError } from '../errors.js'
 import type { Emit, TrustEntry, TrustScope, Authorization } from './types.js'
@@ -26,6 +28,7 @@ export class DNTrustManager {
     const revision = this.revision
     const deviceRevision = this.deviceRevisions.get(peer.id) ?? 0
     const entries = this.registry.getTrustProviders()
+    log.debug('trust.evaluate peer=%s providers=%d', peer.id, entries.length)
     const decisions = await Promise.all(entries.map((entry) => this.evaluate(entry, peer, { ...scope, sourceIds: this.directory.getSources(peer.id), signal })))
     if (signal.aborted) throw new DNError('CANCELLED', 'Trust evaluation was cancelled')
     if (revision !== this.revision || deviceRevision !== (this.deviceRevisions.get(peer.id) ?? 0)) throw new DNError('TRUST_EXPIRED', 'Trust policy changed during evaluation')
@@ -35,6 +38,7 @@ export class DNTrustManager {
     const unknown = applicable.find((decision) => decision.kind === 'unknown' || (decision.kind === 'allow' && decision.expiresAt !== undefined && decision.expiresAt <= now))
     const allows = applicable.filter((decision): decision is Extract<C.DNTrustDecision, { kind: 'allow' }> => decision.kind === 'allow' && (decision.expiresAt === undefined || decision.expiresAt > now))
     if (denied || unknown || allows.length === 0) {
+      log.error('trust.denied peer=%s', peer.id)
       this.updateSummary(peer.id, { trust: denied ? 'denied' : 'unknown' })
       throw new DNError('TRUST_DENIED', denied?.reason ?? 'No current trust policy allows this device')
     }
@@ -81,6 +85,7 @@ export class DNTrustManager {
     const previous = this.summaries.get(deviceId)
     if (previous?.trust === summary.trust && previous?.trustExpiresAt === summary.trustExpiresAt) return
     this.summaries.set(deviceId, summary)
+    log.info('trust.changed peer=%s state=%s', deviceId, summary.trust)
     this.emit({ type: 'trust-changed', deviceId })
   }
   private async evaluate(entry: TrustEntry, peer: C.DNDeviceIdentity, context: C.DNTrustContext): Promise<C.DNTrustDecision> {
@@ -94,6 +99,7 @@ export class DNTrustManager {
       const expiry = new Promise<C.DNTrustDecision>((resolve) => {
         timeout = setTimeout(() => {
           controller.abort()
+          log.error('trust.provider.timeout name=%j', entry.ref.name)
           resolve({ kind: 'unknown' })
         }, this.limits.trustTimeoutMs)
       })
@@ -104,7 +110,8 @@ export class DNTrustManager {
       else context.signal.addEventListener('abort', onCancelled, { once: true })
       try { return await Promise.race([decision, expiry, cancelled]) }
       finally { context.signal.removeEventListener('abort', onCancelled) }
-    } catch {
+    } catch (error) {
+      log.error('trust.provider.failed name=%j code=%s', entry.ref.name, errorCode(error))
       return { kind: 'unknown' }
     } finally {
       if (timeout) clearTimeout(timeout)

@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../../src/internal/logger.js'
+const log = createLogger('example:explorer:http')
 import { createReadStream, readFileSync } from 'node:fs'
 import { mkdir, open, rm } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
@@ -60,7 +62,7 @@ export function startExplorerServer(
   const server = createServer((request, response) => {
     void handle(explorer, request, response, session).catch((error) => {
       const status = error instanceof HttpError ? error.status : 500
-      if (status >= 500) console.error('[explorer] request failed:', error)
+      if (status >= 500) log.error('request.failed status=%d code=%s', status, errorCode(error))
       if (!response.headersSent) sendJson(response, { error: messageOf(error) }, status)
       else response.destroy()
     })

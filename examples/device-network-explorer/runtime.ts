@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../../src/internal/logger.js'
+const log = createLogger('example:explorer')
 import path from 'node:path'
 import type * as C from '../../src/index.js'
 import { createDeviceNetwork } from '../../src/create.js'
@@ -256,10 +258,12 @@ export function createExplorerRuntime(options: ExplorerRuntimeOptions): Explorer
     isLocallyTrusted(deviceId, publicKey) { return trust.isTrusted(deviceId, publicKey) },
     record,
     async start() {
+      log.info('explorer.start')
       await trust.init()
       await network.start()
     },
     async stop() {
+      log.info('explorer.stop')
       await network.stop()
     },
   }

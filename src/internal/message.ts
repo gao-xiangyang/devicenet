@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from './logger.js'
+const log = createLogger('core:message')
 import type * as C from '../contracts/index.js'
 import { DNError } from '../errors.js'
 
@@ -17,6 +19,7 @@ export class DNFramedMessageChannel<T> implements C.DNMessageChannel<T> {
   private writeClosed = false
 
   constructor(channel: C.DNChannel, codec: C.Codec<T>, options?: C.DNMessageOptions) {
+    log.debug('message.wrap channel=%s', channel.id)
     this.channel = channel
     this.codec = codec
     const max = options?.maxMessageBytes ?? DEFAULT_MAX_MESSAGE_BYTES

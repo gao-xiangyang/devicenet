@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../../../src/internal/logger.js'
+const log = createLogger('example:hub:client')
 import { randomBytes } from 'node:crypto'
 import type * as C from '../../../src/contracts/index.js'
 import { DNError } from '../../../src/errors.js'
@@ -102,6 +104,7 @@ export class HubClient implements C.DNDiscoveryProvider {
   }
 
   private setState(state: HubClientState): void {
+    log.info('hub.state state=%j', state)
     if (this.currentState === state) return
     this.currentState = state
     this.options.onStateChange?.(state)
@@ -225,6 +228,7 @@ export class HubClient implements C.DNDiscoveryProvider {
   }
 
   private receive(message: HubServerMessage): void {
+    if (message.type !== 'pong') log.debug('hub.receive type=%s', message.type)
     switch (message.type) {
       case 'welcome':
         if (this.registrationTimer) clearTimeout(this.registrationTimer)
@@ -296,6 +300,7 @@ export class HubClient implements C.DNDiscoveryProvider {
   }
 
   private scheduleReconnect(): void {
+    log.debug('hub.reconnect.schedule')
     if (!this.context || this.currentState === 'rejected' || this.reconnectTimer) return
     const max = this.options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS
     const wait = Math.round(this.backoffMs * (0.8 + Math.random() * 0.4))

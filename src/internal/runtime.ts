@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from './logger.js'
+const log = createLogger('core:runtime')
 import type * as C from '../contracts/index.js'
 import { DNError } from '../errors.js'
 import type { RuntimeStatus } from './types.js'
@@ -64,6 +66,7 @@ export class DNRuntimeImpl implements C.DNRuntime {
     if (this._status === 'starting') return this.startTask!
     if (this._status === 'stopping' || this._status === 'stopped' || this._status === 'failed') throw new DNError('NETWORK_STOPPED', 'Network runtime cannot be started again')
     this._status = 'starting'
+    log.info('runtime.start')
     const task = this.startInternal()
     this.startTask = task
     try { await task } finally { if (this.startTask === task) this.startTask = undefined }
@@ -72,6 +75,7 @@ export class DNRuntimeImpl implements C.DNRuntime {
     if (this._status === 'stopped') return
     if (this._status === 'stopping') return this.stopTask!
     this._status = 'stopping'
+    log.info('runtime.stop')
     this.controller.abort()
     this.trustManager.invalidate()
     const task = this.stopInternal()
@@ -90,13 +94,15 @@ export class DNRuntimeImpl implements C.DNRuntime {
       })
       this.assertStarting()
       this._status = 'ready'
+      log.info('runtime.ready peer=%s', this.identity.getIdentity().id)
       this.directoryExpireTimer = setInterval(() => this.directory.expire(Date.now()), 30_000)
       this.resolveReady()
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error))
       if (this._status === 'starting') this._status = 'failed'
+      log.error('runtime.start.failed code=%s', errorCode(failure))
       this.rejectReady(failure)
-      await this.connections.stop().catch(() => {})
+      await this.connections.stop().catch((error) => { log.error('connection.cleanup.failed code=%s', errorCode(error)) })
       await this.protocols.stop().catch(() => {})
       await this.providers.stop().catch(() => {})
       throw failure
@@ -118,6 +124,7 @@ export class DNRuntimeImpl implements C.DNRuntime {
     this.identity.dispose()
     this.rejectReady(new DNError('NETWORK_STOPPED', 'Network runtime stopped before becoming ready'))
     this._status = 'stopped'
+    log.info('runtime.stopped errors=%d', errors.length)
     if (errors.length > 0) throw errors[0]
   }
   private assertStarting(): void {
@@ -203,7 +210,7 @@ export class DNRuntimeImpl implements C.DNRuntime {
   }
   private emit(event: C.DNNetworkEvent): void {
     for (const listener of [...this.listeners]) {
-      try { listener(event) } catch { /* event observers are isolated */ }
+      try { listener(event) } catch { log.error('event.observer.failed type=%s', event.type) }
     }
   }
 }

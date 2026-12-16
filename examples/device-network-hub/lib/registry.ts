@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../../../src/internal/logger.js'
+const log = createLogger('example:hub:registry')
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
@@ -25,6 +27,7 @@ interface Session { readonly id: C.DeviceId; advertisement: HubWireAdvertisement
 interface ForwardEnvelope { readonly negotiationId: string }
 
 export function createHubRegistry(options: HubRegistryOptions = {}): HubRegistry {
+  log.info('registry.start')
   const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000
   const idleTimeoutMs = options.idleTimeoutMs ?? heartbeatIntervalMs * 4
   const maxDevices = options.maxDevices ?? 256
@@ -44,6 +47,7 @@ export function createHubRegistry(options: HubRegistryOptions = {}): HubRegistry
     if (byConnection.get(session.connection) === session) byConnection.delete(session.connection)
     if (sessions.get(session.id) !== session) return
     sessions.delete(session.id)
+    log.info('device.remove peer=%s', session.id)
     broadcast({ type: 'gone', id: session.id })
   }
   const broadcast = (message: unknown, except?: C.DeviceId): void => {
@@ -140,6 +144,7 @@ export function createHubRegistry(options: HubRegistryOptions = {}): HubRegistry
     const timer = unidentified.get(connection)
     if (timer !== undefined) { clearTimeout(timer); unidentified.delete(connection) }
     sessions.set(message.id, session)
+    log.info('device.register peer=%s', message.id)
     byConnection.set(connection, session)
     previous?.connection.close(4002, 'replaced by a newer connection')
 
@@ -163,6 +168,7 @@ export function createHubRegistry(options: HubRegistryOptions = {}): HubRegistry
     handleUpgrade,
     get deviceIds() { return [...sessions.keys()] },
     close() {
+      log.info('registry.stop')
       clearInterval(timer)
       for (const [connection, pendingTimer] of unidentified) {
         clearTimeout(pendingTimer)

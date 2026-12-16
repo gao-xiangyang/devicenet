@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../../../internal/logger.js'
+const log = createLogger('transport:webrtc')
 import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto'
 import { Duplex } from 'node:stream'
 import { RTCPeerConnection, SessionDescription, type RTCDataChannel, type RTCPeerConnectionConfig } from 'werift'
@@ -58,6 +60,7 @@ export class DNWebRTCTransportProvider implements C.DNTransportProvider {
   }
 
   start(context: C.DNTransportContext): void {
+    log.info('provider.start')
     if (this.context) return
     this.context = context
     this.options.signaling.configure?.(context.localIdentity, context.localKey)
@@ -66,6 +69,7 @@ export class DNWebRTCTransportProvider implements C.DNTransportProvider {
   }
 
   async stop(): Promise<void> {
+    log.info('provider.stop')
     await this.disposeSignaling?.()
     this.disposeSignaling = undefined
     this.endpointDispose?.()
@@ -83,6 +87,7 @@ export class DNWebRTCTransportProvider implements C.DNTransportProvider {
   }
 
   async dial(endpoint: C.DNDeviceEndpoint, context: C.DNTransportDialContext): Promise<C.DNTransportConnection> {
+    log.info('dial.start peer=%s', context.expectedPeer)
     if (!this.context) throw new DNError('PROVIDER_UNAVAILABLE', 'WebRTC provider is not started')
     if (!this.canDial(endpoint)) throw new DNError('ENDPOINT_INVALID', 'WebRTC endpoint is invalid')
     const peerRef = (endpoint.address as DNWebRTCEndpointAddress).peerRef
@@ -105,6 +110,7 @@ export class DNWebRTCTransportProvider implements C.DNTransportProvider {
       const local = pc.localDescription
       if (!local) throw new DNError('CONNECTION_FAILED', 'WebRTC did not produce a local description')
       connection.setLocalFingerprint(fingerprintFromSdp(local.sdp))
+      log.debug('signal.offer negotiation=%j', negotiationId)
       await this.options.signaling.send({ negotiationId, to: context.expectedPeer, type: 'offer', payload: { type: local.type, sdp: local.sdp }, expiresAt: Date.now() + (this.options.dialTimeoutMs ?? 15_000) }, context.signal)
       await connection.waitAuthenticated(context.signal)
       this.pending.delete(negotiationId)
@@ -135,6 +141,7 @@ export class DNWebRTCTransportProvider implements C.DNTransportProvider {
   private createPeerConnection(): RTCPeerConnection { return new RTCPeerConnection({ iceServers: this.options.iceServers ?? [], iceUseDefaultStunServer: false, iceUseIpv6: false, ...(this.options.iceInterfaceAddresses === undefined ? {} : { iceInterfaceAddresses: this.options.iceInterfaceAddresses }) }) }
 
   private async handleSignal(message: DNSignalingMessage): Promise<void> {
+    log.debug('signal.receive type=%s negotiation=%j', message.type, message.negotiationId)
     const context = this.context
     if (!context || message.to !== context.localIdentity.id) return
     if (message.expiresAt <= Date.now()) return
@@ -185,6 +192,7 @@ export class DNWebRTCTransportProvider implements C.DNTransportProvider {
       const local = pc.localDescription
       if (!local) throw new DNError('CONNECTION_FAILED', 'WebRTC did not produce an answer')
       connection.setLocalFingerprint(fingerprintFromSdp(local.sdp))
+      log.debug('signal.answer negotiation=%j', message.negotiationId)
       await this.options.signaling.send({ negotiationId: message.negotiationId, to: message.from, type: 'answer', payload: { type: local.type, sdp: local.sdp }, expiresAt: message.expiresAt })
     } catch (error) {
       connection.abort(error instanceof Error ? error : new Error(String(error)))
@@ -236,7 +244,7 @@ class DNWebRTCConnection implements C.DNTransportConnection {
     this.authenticated = new Promise((resolve, reject) => { this.resolveAuthenticated = resolve; this.rejectAuthenticated = reject })
     this.authenticated.catch(() => {})
     if (channel) this.bindControlChannel(channel, true)
-    pc.connectionStateChange.subscribe((state) => { if (state === 'failed' || state === 'disconnected') this.abort(new DNError('CONNECTION_LOST', 'WebRTC connection lost')) })
+    pc.connectionStateChange.subscribe((state) => { log.info('peerConnection.state id=%s state=%s', this.id, state); if (state === 'failed' || state === 'disconnected') this.abort(new DNError('CONNECTION_LOST', 'WebRTC connection lost')) })
   }
 
   attachChannel(channel: RTCDataChannel): void {
@@ -349,7 +357,8 @@ class DNWebRTCConnection implements C.DNTransportConnection {
       if (control.kind === 'accepted') {
         if (!this.initiator || !this.remoteIdentity || this.authenticatedState) throw new DNError('FRAME_INVALID', 'Unexpected WebRTC accepted message')
         this.authenticatedState = true
-        this.resolveAuthenticated()
+        log.info('handshake.accepted id=%s', this.id)
+      this.resolveAuthenticated()
         return
       }
       if (control.kind === 'rejected') throw new DNError(control.code, control.message)
@@ -392,6 +401,7 @@ class DNWebRTCConnection implements C.DNTransportConnection {
   }
 
   private async handleHello(hello: Hello): Promise<void> {
+    log.debug('handshake.hello id=%s', this.id)
     if ((hello.usage !== 'dedicated' && hello.usage !== 'shared') || hello.group.length === 0 || !verifyIdentity(hello.id, hello.publicKey) || !verifySignature(hello.publicKey, canonical({ kind: 'hello', nonce: hello.nonce, id: hello.id, publicKey: hello.publicKey, group: hello.group, usage: hello.usage, fingerprint: hello.fingerprint }), hello.signature)) throw new DNError('IDENTITY_MISMATCH', 'Invalid WebRTC identity hello')
     this.verifyRemoteFingerprint(hello.fingerprint)
     if (this.remoteId !== undefined && this.remoteId !== hello.id) throw new DNError('IDENTITY_MISMATCH', 'WebRTC hello identity changed during negotiation')
@@ -406,6 +416,7 @@ class DNWebRTCConnection implements C.DNTransportConnection {
   }
 
   private async handleAck(ack: Ack): Promise<void> {
+    log.debug('handshake.ack id=%s', this.id)
     if (!this.initiator || this.authenticatedState || !this.remoteId || ack.nonce !== this.localNonce || !verifyIdentity(ack.id, ack.publicKey) || ack.id !== this.remoteId || !verifySignature(ack.publicKey, canonical({ kind: 'ack', nonce: ack.nonce, remoteNonce: ack.remoteNonce, id: ack.id, publicKey: ack.publicKey, fingerprint: ack.fingerprint }), ack.signature)) throw new DNError('IDENTITY_MISMATCH', 'Invalid WebRTC identity acknowledgement')
     this.verifyRemoteFingerprint(ack.fingerprint)
     this.remoteIdentity = { id: ack.id, publicKey: fromBase64(ack.publicKey) }
@@ -416,6 +427,7 @@ class DNWebRTCConnection implements C.DNTransportConnection {
   }
 
   private async handleConfirm(confirm: Confirm): Promise<void> {
+    log.debug('handshake.confirm id=%s', this.id)
     if (this.initiator || this.authenticatedState) throw new DNError('FRAME_INVALID', 'Unexpected WebRTC identity confirmation')
     const validConfirm = !!this.remoteIdentity && confirm.nonce === this.localNonce && confirm.remoteNonce === this.remoteNonce && verifySignature(toBase64(this.remoteIdentity.publicKey), canonical({ kind: 'confirm', nonce: confirm.nonce, remoteNonce: confirm.remoteNonce }), confirm.signature)
     if (!validConfirm) throw new DNError('IDENTITY_MISMATCH', 'Invalid WebRTC identity confirmation')
@@ -425,6 +437,7 @@ class DNWebRTCConnection implements C.DNTransportConnection {
       await context.accept(this)
       this.provider.completeInbound(this)
       this.authenticatedState = true
+      log.info('handshake.accepted id=%s', this.id)
       this.resolveAuthenticated()
       this.sendControlFrame({ kind: 'accepted' })
     } catch (error) {
@@ -435,6 +448,7 @@ class DNWebRTCConnection implements C.DNTransportConnection {
   }
 
   private handleOpen(channel: RTCDataChannel, protocol: string): void {
+    log.debug('channel.open.inbound id=%s protocol=%j', this.id, protocol)
     const state = this.businessChannels.get(channel)
     const handler = this.streamHandler
     if (!state || !this.authenticatedState || !handler || state.opened) { this.sendBusinessControl(channel, { kind: 'open-reject', code: 'CHANNEL_BUSY', message: 'WebRTC stream is unavailable' }); return }
@@ -448,15 +462,16 @@ class DNWebRTCConnection implements C.DNTransportConnection {
     void handler(request)
   }
 
-  sendControlFrame(control: Control): void { this.requireControlChannel().send(Buffer.concat([Buffer.from([CONTROL]), Buffer.from(JSON.stringify(control))])) }
-  private sendBusinessControl(channel: RTCDataChannel, control: Control): void { if (channel.readyState !== 'open') throw new DNError('CONNECTION_LOST', 'WebRTC business channel is not open'); channel.send(Buffer.concat([Buffer.from([CONTROL]), Buffer.from(JSON.stringify(control))])) }
+  sendControlFrame(control: Control): void { log.debug('control.send id=%s kind=%j', this.id, control.kind); this.requireControlChannel().send(Buffer.concat([Buffer.from([CONTROL]), Buffer.from(JSON.stringify(control))])) }
+  private sendBusinessControl(channel: RTCDataChannel, control: Control): void { log.debug('channel.control.send id=%s kind=%j', this.id, control.kind); if (channel.readyState !== 'open') throw new DNError('CONNECTION_LOST', 'WebRTC business channel is not open'); channel.send(Buffer.concat([Buffer.from([CONTROL]), Buffer.from(JSON.stringify(control))])) }
   private requireControlChannel(): RTCDataChannel { if (!this.controlChannel || this.controlChannel.readyState !== 'open') throw new DNError('CONNECTION_LOST', 'WebRTC control channel is not open'); return this.controlChannel }
   private clearPending(state: BusinessState): PendingOpen | undefined { const pending = state.pending; if (!pending) return undefined; state.pending = undefined; if (pending.timer) clearTimeout(pending.timer); if (pending.signal && pending.onAbort) pending.signal.removeEventListener('abort', pending.onAbort); return pending }
   private markLocalEnd(channel: RTCDataChannel): void { const state = this.businessChannels.get(channel); if (!state) return; state.localEnded = true; if (state.remoteEnded) this.finishBusinessNormally(channel) }
   private finishBusinessNormally(channel: RTCDataChannel): void { const state = this.businessChannels.get(channel); if (!state) return; this.businessChannels.delete(channel); state.stream?.endReadable(); if (channel.readyState !== 'closed') channel.close() }
-  private closeBusinessChannel(channel: RTCDataChannel, reason: Error): void { const state = this.businessChannels.get(channel); if (!state) return; this.businessChannels.delete(channel); this.clearPending(state)?.reject(reason); state.stream?.destroy(reason); if (channel.readyState !== 'closed') channel.close() }
+  private closeBusinessChannel(channel: RTCDataChannel, reason: Error): void { log.error('channel.abort id=%s code=%s', this.id, errorCode(reason)); const state = this.businessChannels.get(channel); if (!state) return; this.businessChannels.delete(channel); this.clearPending(state)?.reject(reason); state.stream?.destroy(reason); if (channel.readyState !== 'closed') channel.close() }
 
   private finish(reason: C.CloseInfo): void {
+    log.info('connection.finish id=%s kind=%s code=%s', this.id, reason.kind, reason.kind === 'aborted' ? reason.error.code : '-')
     this.inboundController.abort()
     if (!this.authenticatedState) this.rejectAuthenticated(new DNError(reason.kind === 'aborted' ? reason.error.code : 'CONNECTION_LOST', reason.kind === 'aborted' ? reason.error.message : 'WebRTC connection closed'))
     const failure = new DNError(reason.kind === 'aborted' ? reason.error.code : 'CONNECTION_LOST', reason.kind === 'aborted' ? reason.error.message : 'WebRTC connection closed')

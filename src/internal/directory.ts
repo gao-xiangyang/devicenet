@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from './logger.js'
+const log = createLogger('core:directory')
 import type * as C from '../contracts/index.js'
 import { DNError } from '../errors.js'
 import type { Emit, ProviderRef, DiscoveryRecord, EndpointCandidate } from './types.js'
@@ -22,6 +24,7 @@ export class DNDeviceDirectory {
   }
   /** Replaces this source's record for the device; other sources and their provenance are preserved. */
   announce(source: ProviderRef, advertisement: C.DNDeviceAdvertisement): void {
+    log.debug('device.announce source=%j', source.name)
     const { id } = advertisement
     this.identity.validateDeviceId(id)
     if (advertisement.publicKey !== undefined) {
@@ -94,6 +97,7 @@ export class DNDeviceDirectory {
   private settle(id: C.DeviceId, bySource: Map<string, DiscoveryRecord>): void {
     if (bySource.size === 0) {
       this.records.delete(id)
+      log.info('device.removed peer=%s', id)
       this.emit({ type: 'device-removed', deviceId: id })
     } else {
       this.emit({ type: 'device-updated', device: this.snapshot(id, bySource) })

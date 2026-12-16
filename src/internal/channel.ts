@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from './logger.js'
+const log = createLogger('core:channel')
 import type * as C from '../contracts/index.js'
 import { DNError } from '../errors.js'
 import type { DNManagedChannelOptions } from './types.js'
@@ -85,6 +87,7 @@ export class DNManagedChannel implements C.DNChannel {
     if (this.writeEnded || this._state === 'closed' || this._state === 'aborted') return Promise.reject(new DNError('CHANNEL_CLOSED', 'DNChannel write side is closed'))
     if (data.byteLength === 0) return Promise.resolve()
     if (data.byteLength > this.options.maxPendingWriteBytes || this.pendingWriteBytes + data.byteLength > this.options.maxPendingWriteBytes) {
+      log.error('channel.write.limit id=%s', this.id)
       return Promise.reject(new DNError('RESOURCE_LIMIT', 'DNChannel write buffer limit exceeded'))
     }
     const releaseGlobal = this.options.reserveWriteBytes(data.byteLength)
@@ -118,6 +121,7 @@ export class DNManagedChannel implements C.DNChannel {
     return guarded
   }
   async closeWrite(): Promise<void> {
+    log.debug('channel.closeWrite id=%s', this.id)
     if (this.writeEnded) return
     if (this.terminal) {
       if (this.terminalError) throw this.terminalError
@@ -253,6 +257,7 @@ export class DNManagedChannel implements C.DNChannel {
     this.carrier.resume()
   }
   private finish(reason: C.CloseInfo): void {
+    log.info('channel.finish id=%s connection=%s kind=%s code=%j', this.id, this.connectionId, reason.kind, reason.kind === 'aborted' ? reason.error.code : '-')
     if (this.terminal) return
     this.terminal = true
     if (reason.kind === 'normal') {

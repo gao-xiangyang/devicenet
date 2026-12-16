@@ -1,3 +1,5 @@
+import { createLogger, errorCode } from '../../../internal/logger.js'
+const log = createLogger('transport:tcp')
 import { createPublicKey, verify, randomBytes, type KeyObject } from 'node:crypto'
 import { Duplex } from 'node:stream'
 import type * as C from '../../../contracts/index.js'
@@ -73,6 +75,7 @@ export class DNTcpTransportProvider implements C.DNTransportProvider {
   }
 
   async start(context: C.DNTransportContext): Promise<void> {
+    log.info('provider.start name=%j', this.name)
     if (this.node) return
     this.context = context
     const listen = [
@@ -111,6 +114,7 @@ export class DNTcpTransportProvider implements C.DNTransportProvider {
   }
 
   async dial(endpoint: C.DNDeviceEndpoint, options: C.DNTransportDialContext): Promise<C.DNTransportConnection> {
+    log.info('dial.start name=%j peer=%s', this.name, options.expectedPeer)
     const node = this.node
     if (!node) throw new DNError('PROVIDER_UNAVAILABLE', 'TCP provider is not started')
     if (!this.canDial(endpoint)) throw new DNError('ENDPOINT_INVALID', 'TCP endpoint is invalid')
@@ -138,6 +142,7 @@ export class DNTcpTransportProvider implements C.DNTransportProvider {
   }
 
   async stop(): Promise<void> {
+    log.info('provider.stop name=%j', this.name)
     await Promise.all(this.endpointDisposers.map((dispose) => dispose()))
     this.endpointDisposers = []
     if (this.node && this.multiaddrListener) {
@@ -156,6 +161,7 @@ export class DNTcpTransportProvider implements C.DNTransportProvider {
   }
 
   private async outboundHandshake(connection: Connection, options: C.DNTransportDialContext): Promise<C.DNDeviceIdentity> {
+    log.debug('handshake.outbound peer=%s', options.expectedPeer)
     const stream = await connection.newStream(HANDSHAKE_PROTOCOL, { signal: options.signal, runOnLimitedConnection: true })
     const nonce = randomBytes(18).toString('base64url')
     const hello: Hello = { type: 'hello', id: options.localIdentity.id, publicKey: toBase64(options.localIdentity.publicKey), nonce, group: options.binding.group, usage: options.binding.usage }
@@ -176,6 +182,7 @@ export class DNTcpTransportProvider implements C.DNTransportProvider {
   }
 
   private async handleHandshake(stream: Stream, connection: Connection): Promise<void> {
+    log.debug('handshake.inbound')
     try {
       const hello = await readLine<Hello>(stream)
       if (hello.type !== 'hello' || !validBinding(hello) || !validIdentity(hello.id, hello.publicKey) || !matchesNoisePeer(connection, hello.publicKey)) throw new DNError('IDENTITY_MISMATCH', 'Invalid TCP handshake identity')
@@ -209,6 +216,7 @@ export class DNTcpTransportProvider implements C.DNTransportProvider {
   }
 
   private async handleBusiness(stream: Stream, connection: Connection): Promise<void> {
+    log.debug('channel.inbound')
     const wrapped = [...this.connections.values()].find((candidate) => candidate.connection.id === connection.id)
     if (!wrapped) { stream.abort(new Error('Unknown TCP connection')); return }
     try {
@@ -252,6 +260,7 @@ class DNTcpConnection implements C.DNTransportConnection {
     connection.addEventListener('close', () => this.resolveClosed({ kind: 'aborted', error: { code: 'CONNECTION_LOST', message: 'TCP connection closed' } }), { once: true })
   }
   async openChannel(protocol: C.ProtocolId, options: C.DialOptions = {}): Promise<C.DNChannelIO> {
+    log.debug('channel.open protocol=%j', protocol)
     const stream = await this.connection.newStream(BUSINESS_PROTOCOL, { runOnLimitedConnection: true, signal: options.signal })
     try {
       await withStreamTimeout(sendLine(stream, { type: 'open', protocol } satisfies Open), stream, options)
