@@ -14,6 +14,7 @@ All notable changes to DeviceNet are documented here. Versions follow [Semantic 
 
 ### Added
 - Independent device identity, multi-source device directory and configurable trust policies.
+- Optional shared-connection recovery that retries the configured route after a carrier disconnects.
 - Built-in manual discovery, mDNS and local trust.
 - TCP, Circuit Relay v2 client and WebRTC transport implementations.
 - Unified bidirectional byte channels, optional message framing, and connection policies.

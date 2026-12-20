@@ -11,6 +11,12 @@ export interface DialOptions {
   readonly signal?: AbortSignal
   readonly timeoutMs?: number
 }
+export interface DNReconnectOptions {
+  readonly enabled?: boolean
+  readonly initialDelayMs?: number
+  readonly maxDelayMs?: number
+  readonly maxAttempts?: number
+}
 /** Callable disposer; ready rejects on failed/cancelled registration. */
 export interface DNProviderRegistration extends Dispose {
   readonly ready: Promise<void>

@@ -130,3 +130,125 @@ test('installed SDK performs authenticated TCP communication', { timeout: 60_000
     for (const result of results) if (result.status === 'rejected') throw result.reason
   }
 })
+
+test('reconnect option restores a shared connection after the carrier closes', { timeout: 60_000 }, async () => {
+  const { createDeviceNetwork } = await import(packageName)
+  const { DNFileIdentityStore, DNFileManualDeviceStore, DNFileTrustStore, DNManualDiscoveryProvider, DNLocalTrustProvider, DNTcpTransportProvider } = await import(packageName + '/builtins')
+  const root = await mkdtemp(path.join(tmpdir(), 'devicenet-reconnect-'))
+  const runtimes = []
+  async function createDevice(name) {
+    const dir = path.join(root, name)
+    await mkdir(dir)
+    const manual = new DNManualDiscoveryProvider(new DNFileManualDeviceStore(path.join(dir, 'devices.json')))
+    const localTrust = new DNLocalTrustProvider(new DNFileTrustStore(path.join(dir, 'trust.json')))
+    await localTrust.init()
+    const network = createDeviceNetwork({
+      identityStore: new DNFileIdentityStore(path.join(dir, 'identity.key')),
+      manualDiscovery: manual,
+      localTrust,
+      reconnect: { enabled: true, initialDelayMs: 50, maxDelayMs: 200 },
+      groups: { default: { transportOrder: ['tcp-a', 'tcp-b'] } },
+    })
+    runtimes.push(network)
+    network.registerDiscovery(manual)
+    network.registerTrust(localTrust)
+    network.registerTransport(new DNTcpTransportProvider({
+      name: name === 'a' ? 'tcp-a' : 'tcp-b', type: 'tcp',
+      listen: { host: '127.0.0.1', port: 0 }, advertiseHosts: ['127.0.0.1'],
+      capabilities: { multiplex: true, dedicated: true }, maxPending: 16,
+      dialTimeoutMs: 5_000, closeTimeoutMs: 2_000, allowDial: address => address.host === '127.0.0.1',
+    }))
+    await network.start()
+    return network
+  }
+  try {
+    const a = await createDevice('a')
+    const b = await createDevice('b')
+    const describe = (network) => ({ id: network.localIdentity.id, publicKey: network.localIdentity.publicKey, endpoints: network.getLocalEndpoints() })
+    a.addDevice(describe(b))
+    b.addDevice(describe(a))
+    await a.trust(b.localIdentity.id, b.localIdentity.publicKey)
+    await b.trust(a.localIdentity.id, a.localIdentity.publicKey)
+    const opened = []
+    const closed = []
+    const off = a.subscribe((event) => {
+      if (event.type === 'connection-opened') opened.push(event.connection)
+      if (event.type === 'connection-closed') closed.push(event.connection)
+    })
+    try {
+      const first = await a.connect(b.localIdentity.id, { timeoutMs: 5_000 })
+      assert.equal(first.transport, 'tcp-a')
+      await b.disconnect(a.localIdentity.id)
+      const deadline = Date.now() + 10_000
+      while (Date.now() < deadline && opened.length < 2) await new Promise(resolve => setTimeout(resolve, 50))
+      assert.ok(closed.length >= 1, 'The original connection did not close')
+      assert.ok(opened.length >= 2, 'The shared connection was not restored')
+      assert.equal(opened.at(-1).transport, 'tcp-a')
+    } finally {
+      off()
+    }
+  } finally {
+    const results = await Promise.allSettled(runtimes.map(runtime => runtime.stop()))
+    await rm(root, { recursive: true, force: true })
+    for (const result of results) if (result.status === 'rejected') throw result.reason
+  }
+})
+
+test('route order falls back to the next transport provider after a dial failure', { timeout: 60_000 }, async () => {
+  const { createDeviceNetwork } = await import(packageName)
+  const { DNFileIdentityStore, DNFileManualDeviceStore, DNFileTrustStore, DNManualDiscoveryProvider, DNLocalTrustProvider, DNTcpTransportProvider } = await import(packageName + '/builtins')
+  const root = await mkdtemp(path.join(tmpdir(), 'devicenet-route-'))
+  const runtimes = []
+  async function createDevice(name, providers, groups) {
+    const dir = path.join(root, name)
+    await mkdir(dir)
+    const manual = new DNManualDiscoveryProvider(new DNFileManualDeviceStore(path.join(dir, 'devices.json')))
+    const localTrust = new DNLocalTrustProvider(new DNFileTrustStore(path.join(dir, 'trust.json')))
+    await localTrust.init()
+    const network = createDeviceNetwork({
+      identityStore: new DNFileIdentityStore(path.join(dir, 'identity.key')),
+      manualDiscovery: manual,
+      localTrust,
+      groups,
+    })
+    runtimes.push(network)
+    network.registerDiscovery(manual)
+    network.registerTrust(localTrust)
+    for (const provider of providers) network.registerTransport(provider)
+    await network.start()
+    return network
+  }
+  const tcpOptions = (name, extra = {}) => new DNTcpTransportProvider({
+    name,
+    type: 'tcp',
+    listen: { host: '127.0.0.1', port: 0 },
+    advertiseHosts: ['127.0.0.1'],
+    capabilities: { multiplex: true, dedicated: true },
+    maxPending: 16,
+    dialTimeoutMs: 5_000,
+    closeTimeoutMs: 2_000,
+    allowDial: address => address.host === '127.0.0.1',
+    ...extra,
+  })
+  try {
+    const a = await createDevice('a', [
+      tcpOptions('tcp-primary', {
+        allowEndpoint: () => true,
+        endpointToMultiaddr: () => { throw new Error('primary route intentionally failed') },
+      }),
+      tcpOptions('tcp-fallback'),
+    ], { default: { transportOrder: ['tcp-primary', 'tcp-fallback'] } })
+    const b = await createDevice('b', [tcpOptions('tcp-remote')], { default: { transportOrder: ['tcp-remote'] } })
+    const describe = (network) => ({ id: network.localIdentity.id, publicKey: network.localIdentity.publicKey, endpoints: network.getLocalEndpoints() })
+    a.addDevice(describe(b))
+    b.addDevice(describe(a))
+    await a.trust(b.localIdentity.id, b.localIdentity.publicKey)
+    await b.trust(a.localIdentity.id, a.localIdentity.publicKey)
+    const connection = await a.connect(b.localIdentity.id, { timeoutMs: 10_000 })
+    assert.equal(connection.transport, 'tcp-fallback')
+  } finally {
+    const results = await Promise.allSettled(runtimes.map(runtime => runtime.stop()))
+    await rm(root, { recursive: true, force: true })
+    for (const result of results) if (result.status === 'rejected') throw result.reason
+  }
+})

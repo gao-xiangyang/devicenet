@@ -1,4 +1,4 @@
-import type { DeviceId, ProtocolId, TransportType, Direction, ConnectionUsage, CloseInfo, DNNetworkFailure, Dispose, DNProviderRegistration, DialOptions } from './common.js'
+import type { DeviceId, ProtocolId, TransportType, Direction, ConnectionUsage, CloseInfo, DNNetworkFailure, Dispose, DNProviderRegistration, DialOptions, DNReconnectOptions } from './common.js'
 import type { DNDevice, DNDeviceState, DNDeviceIdentity, DNDeviceEndpoint, DNDeviceAdvertisement, DNIdentityStore } from './device.js'
 import type { DNDiscoveryProvider, DNManualDiscovery } from './discovery.js'
 import type { DNTrustProvider, DNLocalTrust } from './trust.js'
@@ -95,6 +95,7 @@ export interface DNNetworkLimits {
 export interface DNCoreOptions {
   readonly identityStore: DNIdentityStore
   readonly groups?: Readonly<Record<string, DNGroupRoute>>
+  readonly reconnect?: DNReconnectOptions
   readonly limits?: Partial<DNNetworkLimits>
   /** Optional same-instance management targets; must also be registered via the ordinary APIs. */
   readonly manualDiscovery?: DNManualDiscovery

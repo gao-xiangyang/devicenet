@@ -53,6 +53,7 @@ export class DNRuntimeImpl implements C.DNRuntime {
       protocols: this.protocols,
       groups: options.groups ?? {},
       limits,
+      reconnect: options.reconnect,
       emit,
       signal: this.controller.signal,
     })

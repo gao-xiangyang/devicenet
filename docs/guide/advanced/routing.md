@@ -70,6 +70,25 @@ const fileChannel = await network.openChannel(peerId, '/app/file/1', {
 
 `signal` 用于取消正在等待的拨号或通道打开；`timeoutMs` 控制本次操作期限。应用取消后应清理对应业务任务。
 
+## 3.1 连接恢复
+
+需要在设备页保持共享连接时，可以在创建 Runtime 时打开恢复策略：
+
+```ts
+const network = createDeviceNetwork({
+  identityStore,
+  reconnect: {
+    enabled: true,
+    initialDelayMs: 1_000,
+    maxDelayMs: 15_000,
+  },
+})
+```
+
+调用 `connect(deviceId)` 成功后，底层连接异常关闭时，Runtime 会按 Group 的默认 `transportOrder` 重新选择可用候选，并使用指数退避重试。调用 `disconnect(deviceId)` 会清除该设备的恢复请求。
+
+恢复只重建 DeviceNet 连接。底层连接关闭时，原有 Channel 会按正常生命周期结束，业务协议需要自行定义确认、幂等和重试。
+
 ## 4. 预先建立连接
 
 `network.connect(deviceId, options)` 可用于在业务 Channel 打开前主动建立共享连接：

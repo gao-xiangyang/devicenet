@@ -126,6 +126,7 @@ export interface ConnectionManagerOptions {
   readonly protocols: DNProtocolRegistry
   readonly groups: Readonly<Record<string, C.DNGroupRoute>>
   readonly limits: C.DNNetworkLimits
+  readonly reconnect?: C.DNReconnectOptions
   readonly emit: Emit
   readonly signal: AbortSignal
 }

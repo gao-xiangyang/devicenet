@@ -21,6 +21,14 @@ export class DNConnectionManager {
   private readonly pendingGroups = new Map<string, number>()
   private readonly carrierAdmissions = new Map<string, { carrier: C.DNTransportConnection; result: Promise<DNManagedConnection> }>()
   private readonly pendingManagedConnections = new Set<DNManagedConnection>()
+  private readonly reconnectRequests = new Map<string, {
+    deviceId: C.DeviceId
+    group: string
+    transport?: string
+    attempts: number
+    timer?: ReturnType<typeof setTimeout>
+    running: boolean
+  }>()
   private stopped = false
 
   constructor(options: ConnectionManagerOptions) { this.options = options }
@@ -39,6 +47,7 @@ export class DNConnectionManager {
       const channel = this.wrapChannel(lease, byteChannel, protocol, normalized.signal)
       lease.connection.attach(lease.slot, channel)
       log.info('channel.opened id=%s connection=%s protocol=%j', channel.id, channel.connectionId, channel.protocol)
+      if (lease.connection.binding.usage === 'shared') this.rememberReconnect(id, normalized)
       this.options.emit({ type: 'channel-opened', channel: channel.snapshot() })
       return channel
     } catch (error) {
@@ -53,6 +62,7 @@ export class DNConnectionManager {
     this.assertRunning()
     const normalized = this.normalize(options)
     const connection = await this.acquireSharedConnection(id, normalized)
+    this.rememberReconnect(id, normalized)
     return connection.snapshot()
   }
 
@@ -70,6 +80,7 @@ export class DNConnectionManager {
   }
 
   async disconnect(id: C.DeviceId): Promise<void> {
+    this.clearReconnectRequests(id)
     for (const [key, pending] of this.pendingDials) {
       if (key.startsWith(`${id}|`)) pending.controller.abort()
     }
@@ -121,6 +132,8 @@ export class DNConnectionManager {
   async stop(): Promise<void> {
     if (this.stopped) return
     this.stopped = true
+    for (const request of this.reconnectRequests.values()) if (request.timer) clearTimeout(request.timer)
+    this.reconnectRequests.clear()
     for (const pending of this.pendingDials.values()) pending.controller.abort()
     await Promise.all([...this.connections.values()].map((connection) => connection.close()))
     for (const timer of this.refreshTimers.values()) clearTimeout(timer)
@@ -412,6 +425,7 @@ export class DNConnectionManager {
       connection.markConnected()
       this.connections.set(connection.id, connection)
       log.info('connection.opened id=%s peer=%s provider=%j direction=%s group=%j usage=%s', connection.id, connection.peer.id, entry.ref.name, direction, connection.binding.group, connection.binding.usage)
+      this.markReconnectActive(connection)
       this.options.emit({ type: 'connection-opened', connection: connection.snapshot() })
       this.scheduleTrustRefresh(connection)
       return connection
@@ -550,6 +564,92 @@ export class DNConnectionManager {
     this.refreshTimers.delete(connection.id)
     log.info('connection.closed id=%s peer=%s kind=%s code=%s', connection.id, connection.peer.id, reason.kind, reason.kind === 'aborted' ? reason.error.code : '-')
     this.options.emit({ type: 'connection-closed', connection: connection.snapshot(), reason })
+    if (reason.kind === 'aborted') this.scheduleReconnect(connection.peer.id, connection.binding.group, connection.entry.ref.name)
+  }
+
+  private markReconnectActive(connection: DNManagedConnection): void {
+    const request = this.reconnectRequests.get(this.reconnectKey(connection.peer.id, connection.binding.group))
+    if (!request) return
+    if (request.timer) clearTimeout(request.timer)
+    request.timer = undefined
+    request.attempts = 0
+  }
+
+  private rememberReconnect(id: C.DeviceId, options: NormalizedChannelOptions): void {
+    if (!this.options.reconnect?.enabled) return
+    const key = this.reconnectKey(id, options.group)
+    const previous = this.reconnectRequests.get(key)
+    if (previous?.timer) clearTimeout(previous.timer)
+    this.reconnectRequests.set(key, {
+      deviceId: id,
+      group: options.group,
+      ...(options.transport === undefined ? {} : { transport: options.transport }),
+      attempts: 0,
+      running: false,
+    })
+  }
+
+  private clearReconnectRequests(id: C.DeviceId): void {
+    for (const [key, request] of this.reconnectRequests) {
+      if (request.deviceId !== id) continue
+      if (request.timer) clearTimeout(request.timer)
+      this.reconnectRequests.delete(key)
+    }
+  }
+
+  private scheduleReconnect(id: C.DeviceId, group: string, transport: string): void {
+    const config = this.options.reconnect
+    if (!config?.enabled || this.stopped) return
+    const request = this.reconnectRequests.get(this.reconnectKey(id, group))
+    if (!request || (request.transport !== undefined && request.transport !== transport) || request.timer || request.running) return
+    if (this.findReusableConnection(id, {
+      policy: 'auto',
+      group,
+      ...(request.transport === undefined ? {} : { transport: request.transport }),
+      deadline: Date.now() + this.options.limits.dialTimeoutMs,
+    }, false)) return
+    const maxAttempts = config.maxAttempts === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(config.maxAttempts))
+    if (request.attempts >= maxAttempts) return
+    const initialDelay = Math.max(100, config.initialDelayMs ?? 1_000)
+    const maxDelay = Math.max(initialDelay, config.maxDelayMs ?? 15_000)
+    const delay = Math.min(maxDelay, initialDelay * (2 ** Math.min(request.attempts, 10)))
+    request.timer = setTimeout(() => {
+      request.timer = undefined
+      void this.runReconnect(request)
+    }, delay)
+  }
+
+  private async runReconnect(request: { deviceId: C.DeviceId; group: string; transport?: string; attempts: number; timer?: ReturnType<typeof setTimeout>; running: boolean }): Promise<void> {
+    if (this.stopped || this.reconnectRequests.get(this.reconnectKey(request.deviceId, request.group)) !== request) return
+    request.running = true
+    try {
+      await this.acquireSharedConnection(request.deviceId, this.normalize({
+        group: request.group,
+        ...(request.transport === undefined ? {} : { transport: request.transport }),
+        timeoutMs: this.options.limits.dialTimeoutMs,
+      }))
+      request.attempts = 0
+    } catch (error) {
+      request.attempts += 1
+      if (!this.isReconnectableError(error)) {
+        this.reconnectRequests.delete(this.reconnectKey(request.deviceId, request.group))
+      }
+    } finally {
+      request.running = false
+      if (this.reconnectRequests.get(this.reconnectKey(request.deviceId, request.group)) === request) {
+        const connection = this.findReusableConnection(request.deviceId, {
+          policy: 'auto',
+          group: request.group,
+          ...(request.transport === undefined ? {} : { transport: request.transport }),
+          deadline: Date.now() + this.options.limits.dialTimeoutMs,
+        }, false)
+        if (!connection) this.scheduleReconnect(request.deviceId, request.group, request.transport ?? '')
+      }
+    }
+  }
+
+  private reconnectKey(id: C.DeviceId, group: string): string {
+    return `${id}|${group}`
   }
   private assertRunning(): void { if (this.stopped || this.options.signal.aborted) throw new DNError('NETWORK_STOPPED', 'Connection manager is stopped') }
   private validateBinding(binding: C.DNConnectionBinding): void {
@@ -620,5 +720,8 @@ export class DNConnectionManager {
   }
   private isTransientDialError(error: unknown): boolean {
     return !(error instanceof DNError) || error.code === 'CONNECTION_FAILED' || error.code === 'CONNECT_TIMEOUT' || error.code === 'TRANSPORT_UNAVAILABLE'
+  }
+  private isReconnectableError(error: unknown): boolean {
+    return this.isTransientDialError(error) || error instanceof DNError && (error.code === 'DEVICE_NOT_FOUND' || error.code === 'NO_ENDPOINT' || error.code === 'PROVIDER_UNAVAILABLE' || error.code === 'PROVIDER_FAILED')
   }
 }
